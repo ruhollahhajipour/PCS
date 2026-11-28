@@ -64,6 +64,93 @@ jobs:
         shell: pwsh
         run: ./installer/scripts/build-release.ps1
 
+      - name: Smoke test installed-layout Windows API and SQLite
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:ASPNETCORE_ENVIRONMENT = "Production"
+          $env:ASPNETCORE_URLS = "http://127.0.0.1:5079"
+
+          # Recreate the actual per-user installation layout in the runner.
+          $smokeRoot = Join-Path $env:RUNNER_TEMP "pcs-installed-smoke"
+          $backendDirectory = Join-Path $smokeRoot "Backend"
+          $configDirectory = Join-Path $smokeRoot "Config"
+          New-Item -ItemType Directory -Path $backendDirectory -Force | Out-Null
+          New-Item -ItemType Directory -Path $configDirectory -Force | Out-Null
+          Copy-Item "backend/publish/PCS.API/*" $backendDirectory -Recurse -Force
+
+          $appSettingsPath = Join-Path $backendDirectory "appsettings.json"
+          $appSettings = Get-Content $appSettingsPath -Raw | ConvertFrom-Json -AsHashtable
+          $appSettings["Jwt"]["Secret"] = "PCS-CI-Only-Signing-Key-Not-For-Production-2026"
+          $appSettings["Jwt"]["Issuer"] = "PCS.CI"
+          $appSettings["Jwt"]["Audience"] = "PCS.CI"
+          $appSettings["InitialAdmin"]["Username"] = "ci-admin"
+          $appSettings["InitialAdmin"]["Password"] = "PCS-CI-Only-Initial-Admin-Password-2026!"
+          $appSettings["InitialAdmin"]["FirstName"] = "CI"
+          $appSettings["InitialAdmin"]["LastName"] = "Administrator"
+          $appSettings["InitialAdmin"]["Email"] = "ci-admin@pcs.local"
+          $appSettings | ConvertTo-Json -Depth 100 | Set-Content $appSettingsPath -Encoding utf8
+
+          $dbPath = Join-Path $env:RUNNER_TEMP "pcs-windows-smoke.db"
+          @{ ConnectionString = "Data Source=$dbPath"; Provider = "Sqlite" } |
+            ConvertTo-Json |
+            Set-Content (Join-Path $configDirectory "pcs.config.json") -Encoding utf8
+
+          $stdout = Join-Path $env:RUNNER_TEMP "pcs-api-smoke.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "pcs-api-smoke.stderr.log"
+          $apiPath = Join-Path $backendDirectory "PCS.API.exe"
+          $api = Start-Process -FilePath $apiPath -WorkingDirectory $backendDirectory -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 60; $attempt++) {
+              if ($api.HasExited) {
+                $apiStdout = Get-Content $stdout -Raw -ErrorAction SilentlyContinue
+                $apiStderr = Get-Content $stderr -Raw -ErrorAction SilentlyContinue
+                throw "Published PCS API exited during startup with code $($api.ExitCode). STDOUT: $apiStdout STDERR: $apiStderr"
+              }
+
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:5079/api/health" -TimeoutSec 2
+                if ($health.status -eq "ok") {
+                  $ready = $true
+                  break
+                }
+              }
+              catch {
+                Start-Sleep -Seconds 1
+              }
+            }
+
+            if (-not $ready) {
+              $apiStdout = Get-Content $stdout -Raw -ErrorAction SilentlyContinue
+              $apiStderr = Get-Content $stderr -Raw -ErrorAction SilentlyContinue
+              throw "Published PCS API did not become healthy. STDOUT: $apiStdout STDERR: $apiStderr"
+            }
+
+            $validBody = @{
+              username = "ci-admin"
+              password = "PCS-CI-Only-Initial-Admin-Password-2026!"
+            } | ConvertTo-Json
+            $validLogin = Invoke-WebRequest -Uri "http://127.0.0.1:5079/api/auth/login" -Method Post -ContentType "application/json" -Body $validBody -SkipHttpErrorCheck -TimeoutSec 10
+            if ($validLogin.StatusCode -ne 200) {
+              throw "Expected seeded initial administrator login to return HTTP 200, received HTTP $($validLogin.StatusCode)."
+            }
+
+            $invalidBody = @{ username = "ci-admin"; password = "invalid-ci-password" } | ConvertTo-Json
+            $invalidLogin = Invoke-WebRequest -Uri "http://127.0.0.1:5079/api/auth/login" -Method Post -ContentType "application/json" -Body $invalidBody -SkipHttpErrorCheck -TimeoutSec 10
+            if ($invalidLogin.StatusCode -ne 401) {
+              throw "Expected invalid login to return HTTP 401, received HTTP $($invalidLogin.StatusCode)."
+            }
+
+            Write-Host "Installed-layout API started, migrated SQLite, seeded the administrator and passed valid/invalid authentication checks."
+          }
+          finally {
+            if (-not $api.HasExited) {
+              Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue
+            }
+          }
+
       - name: Verify installer package and calculate checksum
         shell: pwsh
         run: |
@@ -73,12 +160,29 @@ jobs:
             throw "PCSSetup.exe was not produced."
           }
           $item = Get-Item -LiteralPath $setup
-          if ($item.Length -le 0) {
-            throw "PCSSetup.exe is empty."
+          if ($item.Length -lt 1MB) {
+            throw "PCSSetup.exe is unexpectedly small ($($item.Length) bytes)."
           }
+
+          $nativeSqlite = Get-ChildItem "backend/publish/PCS.API" -Filter "e_sqlite3.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -eq $nativeSqlite) {
+            throw "Published API is missing the native e_sqlite3.dll runtime."
+          }
+
+          $manifest = Get-Content "backend/src/PCS.Installer/app.manifest" -Raw
+          if ($manifest -notmatch 'level="asInvoker"') {
+            throw "Installer manifest is not configured for non-elevated execution."
+          }
+
+          $packagedSqlite = Get-ChildItem "backend/src/PCS.Installer/Setup/Resources/Publish/API" -Filter "e_sqlite3.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -eq $packagedSqlite) {
+            throw "Installer staging area is missing the native e_sqlite3.dll runtime."
+          }
+
           $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
           "PCSSetup.exe SHA256: $hash"
           "PCSSetup.exe size: $($item.Length) bytes"
+          "SQLite native runtime: $($packagedSqlite.FullName)"
 
       - name: Upload installable package
         uses: actions/upload-artifact@v4
