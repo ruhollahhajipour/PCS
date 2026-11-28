@@ -91,9 +91,31 @@ jobs:
           $appSettings | ConvertTo-Json -Depth 100 | Set-Content $appSettingsPath -Encoding utf8
 
           $dbPath = Join-Path $env:RUNNER_TEMP "pcs-windows-smoke.db"
-          @{ ConnectionString = "Data Source=$dbPath"; Provider = "Sqlite" } |
+          $connectionString = "Data Source=$dbPath"
+          @{ ConnectionString = $connectionString; Provider = "Sqlite" } |
             ConvertTo-Json |
             Set-Content (Join-Path $configDirectory "pcs.config.json") -Encoding utf8
+
+          # The production API intentionally does not run schema migrations at startup.
+          # Apply the same EF migrations that the installer applies before launching it.
+          $toolsPath = Join-Path $env:USERPROFILE ".dotnet\tools"
+          if (-not (Test-Path (Join-Path $toolsPath "dotnet-ef.exe"))) {
+            dotnet tool install --global dotnet-ef --version 10.0.10
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to install the EF Core 10.0.10 CLI."
+            }
+          }
+          $env:PATH = "$toolsPath;$env:PATH"
+          $env:Database__Provider = "Sqlite"
+          $env:ConnectionStrings__DefaultConnection = $connectionString
+          $env:Jwt__Secret = "PCS-CI-Only-Signing-Key-Not-For-Production-2026"
+          dotnet ef database update --project backend/src/PCS.Infrastructure/PCS.Infrastructure.csproj --startup-project backend/src/PCS.API/PCS.API.csproj --context PCSDbContext --configuration Release
+          if ($LASTEXITCODE -ne 0) {
+            throw "Applying SQLite migrations for the installed-layout smoke test failed."
+          }
+          Remove-Item Env:Database__Provider -ErrorAction SilentlyContinue
+          Remove-Item Env:ConnectionStrings__DefaultConnection -ErrorAction SilentlyContinue
+          Remove-Item Env:Jwt__Secret -ErrorAction SilentlyContinue
 
           $stdout = Join-Path $env:RUNNER_TEMP "pcs-api-smoke.stdout.log"
           $stderr = Join-Path $env:RUNNER_TEMP "pcs-api-smoke.stderr.log"
