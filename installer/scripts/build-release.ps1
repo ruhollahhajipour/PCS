@@ -80,7 +80,7 @@ Push-Location $frontend
 try {
     $env:VITE_API_URL = "/api"
     Invoke-Step "Install locked frontend dependencies" {
-        npm ci --legacy-peer-deps --no-audit --no-fund
+        npm ci --legacy-peer-deps --include=optional --no-audit --no-fund
     }
     Invoke-Step "Build production frontend" {
         npm run build
