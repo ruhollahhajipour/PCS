@@ -1790,7 +1790,6 @@ namespace PCS.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Project");
-                    b.Navigation("Activities");
                 });
 
             modelBuilder.Entity("PCS.Domain.Entities.Planning.ProjectBaselineActivity", b =>
@@ -1993,6 +1992,11 @@ namespace PCS.Infrastructure.Migrations
                     b.Navigation("Predecessors");
 
                     b.Navigation("Successors");
+                });
+
+            modelBuilder.Entity("PCS.Domain.Entities.Planning.ProjectBaseline", b =>
+                {
+                    b.Navigation("Activities");
                 });
 
             modelBuilder.Entity("PCS.Domain.Entities.Planning.WbsNode", b =>
