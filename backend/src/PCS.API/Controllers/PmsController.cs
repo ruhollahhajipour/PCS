@@ -42,6 +42,7 @@ public class PmsController : ControllerBase
     }
 
     [HttpPost("import")]
+    [RequestSizeLimit(20 * 1024 * 1024)]
     [Permission(Permissions.ProjectEdit)]
     public async Task<IActionResult> Import(
         IFormFile file,
@@ -57,6 +58,12 @@ public class PmsController : ControllerBase
         {
             return BadRequest(
                 "Excel file is empty.");
+        }
+
+        if (file.Length > 20 * 1024 * 1024)
+        {
+            return BadRequest(
+                "Excel file exceeds the 20 MB upload limit.");
         }
 
         var extension =
@@ -96,18 +103,7 @@ public class PmsController : ControllerBase
                 Message =
                     "PMS imported successfully.",
                 FileName =
-                    file.FileName
-            });
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new
-            {
-                Success = false,
-                Message =
-                    ex.Message,
-                Inner =
-                    ex.InnerException?.Message
+                    Path.GetFileName(file.FileName)
             });
         }
         finally
