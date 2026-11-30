@@ -156,12 +156,12 @@ public class UninstallerService
                 folder,
                 recursive: true);
         }
-        catch
+        catch (Exception ex)
         {
-            /*
-             * Cleanup errors must not crash the
-             * uninstaller.
-             */
+            // Do not report a successful uninstall when application files remain.
+            throw new IOException(
+                $"Unable to remove installation directory '{folder}'.",
+                ex);
         }
     }
 
