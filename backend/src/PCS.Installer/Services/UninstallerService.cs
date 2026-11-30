@@ -7,7 +7,7 @@ public class UninstallerService
 {
     public void Uninstall(
         InstallerContext context,
-        bool removeUserData)
+        bool removeUserData = false)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -54,6 +54,13 @@ public class UninstallerService
 
         DeleteFolder(
             context.LogsPath);
+
+
+        // Installer payloads are generated under Setup\\Resources and are not user data.
+        DeleteFolder(
+            Path.Combine(
+                context.InstallPath,
+                "Resources"));
 
 
         // Database, backups and user exchange files are retained by default.
