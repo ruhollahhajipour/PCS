@@ -185,7 +185,7 @@ public sealed class TenantContextMiddlewareTests
             inactiveCompany.Id,
             isPlatformAdmin: true);
 
-        await inactiveMiddleware.InvokeAsync(inactiveContext, dbContext);
+        await inactiveMiddleware.InvokeAsync(inactiveContext, dbContext, CreateJwtService());
 
         Assert.Equal(StatusCodes.Status200OK, inactiveContext.Response.StatusCode);
         Assert.True(inactiveNextCalled);
@@ -201,7 +201,7 @@ public sealed class TenantContextMiddlewareTests
             deletedCompany.Id,
             isPlatformAdmin: true);
 
-        await deletedMiddleware.InvokeAsync(deletedContext, dbContext);
+        await deletedMiddleware.InvokeAsync(deletedContext, dbContext, CreateJwtService());
 
         Assert.Equal(StatusCodes.Status404NotFound, deletedContext.Response.StatusCode);
         Assert.False(deletedNextCalled);
