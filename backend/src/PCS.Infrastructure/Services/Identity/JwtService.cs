@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 
 using Microsoft.Extensions.Configuration;
@@ -12,6 +13,7 @@ namespace PCS.Infrastructure.Services.Identity;
 
 public sealed class JwtService : IJwtService
 {
+    private const string SecurityStampDomain = "PCS:security-stamp:v1:";
     private readonly JwtSettings _settings;
 
 
@@ -49,14 +51,33 @@ public sealed class JwtService : IJwtService
     }
 
 
+    public string CreateSecurityStamp(Guid userId, string passwordHash)
+    {
+        if (userId == Guid.Empty)
+        {
+            throw new ArgumentException("A valid user identifier is required.", nameof(userId));
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+
+        byte[] key = Encoding.UTF8.GetBytes(_settings.Secret);
+        byte[] payload = Encoding.UTF8.GetBytes($"{SecurityStampDomain}{userId:D}:{passwordHash}");
+
+        using var hmac = new HMACSHA256(key);
+        return Convert.ToHexString(hmac.ComputeHash(payload));
+    }
+
     public string GenerateToken(
         Guid userId,
         string username,
         IEnumerable<string> roles,
         IEnumerable<string> permissions,
         Guid? companyId,
-        bool isPlatformAdmin)
+        bool isPlatformAdmin,
+        string securityStamp)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(securityStamp);
+
         var claims =
             new List<Claim>
             {
@@ -70,7 +91,11 @@ public sealed class JwtService : IJwtService
 
                 new(
                     ClaimTypes.Name,
-                    username)
+                    username),
+
+                new(
+                    "security_stamp",
+                    securityStamp)
             };
 
         if (companyId.HasValue)
