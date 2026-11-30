@@ -2,9 +2,12 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using PCS.Domain.Entities;
 using PCS.Domain.Entities.Security;
+using PCS.Application.Identity.Interfaces;
 using PCS.Infrastructure.Persistence;
+using PCS.Infrastructure.Services.Identity;
 using PCS.API.Middleware;
 
 namespace PCS.Application.Tests.Security;
@@ -37,7 +40,7 @@ public sealed class TenantContextMiddlewareTests
         });
 
         var context = CreateHttpContext(user.Id, company.Id);
-        await middleware.InvokeAsync(context, dbContext);
+        await middleware.InvokeAsync(context, dbContext, CreateJwtService());
 
         Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
         Assert.False(nextCalled);
@@ -69,7 +72,7 @@ public sealed class TenantContextMiddlewareTests
         });
 
         var context = CreateHttpContext(user.Id, company.Id);
-        await middleware.InvokeAsync(context, dbContext);
+        await middleware.InvokeAsync(context, dbContext, CreateJwtService());
 
         Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
         Assert.False(nextCalled);
@@ -101,7 +104,7 @@ public sealed class TenantContextMiddlewareTests
         });
 
         var context = CreateHttpContext(user.Id, company.Id);
-        await middleware.InvokeAsync(context, dbContext);
+        await middleware.InvokeAsync(context, dbContext, CreateJwtService());
 
         Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
         Assert.True(nextCalled);
@@ -182,7 +185,7 @@ public sealed class TenantContextMiddlewareTests
             inactiveCompany.Id,
             isPlatformAdmin: true);
 
-        await inactiveMiddleware.InvokeAsync(inactiveContext, dbContext);
+        await inactiveMiddleware.InvokeAsync(inactiveContext, dbContext, CreateJwtService());
 
         Assert.Equal(StatusCodes.Status200OK, inactiveContext.Response.StatusCode);
         Assert.True(inactiveNextCalled);
@@ -198,7 +201,7 @@ public sealed class TenantContextMiddlewareTests
             deletedCompany.Id,
             isPlatformAdmin: true);
 
-        await deletedMiddleware.InvokeAsync(deletedContext, dbContext);
+        await deletedMiddleware.InvokeAsync(deletedContext, dbContext, CreateJwtService());
 
         Assert.Equal(StatusCodes.Status404NotFound, deletedContext.Response.StatusCode);
         Assert.False(deletedNextCalled);
@@ -248,7 +251,7 @@ public sealed class TenantContextMiddlewareTests
             inactiveCompany.Id,
             isPlatformAdmin: true);
 
-        await middleware.InvokeAsync(context, dbContext);
+        await middleware.InvokeAsync(context, dbContext, CreateJwtService());
 
         Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
         Assert.False(nextCalled);
@@ -291,16 +294,107 @@ public sealed class TenantContextMiddlewareTests
         return (user, company);
     }
 
+    [Fact]
+    public async Task Missing_security_stamp_is_rejected()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<PCSDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var dbContext = new PCSDbContext(options);
+        await dbContext.Database.EnsureCreatedAsync();
+
+        var (user, company) = await SeedAsync(
+            dbContext,
+            userIsDeleted: false,
+            membershipIsDeleted: false);
+
+        bool nextCalled = false;
+        var middleware = new TenantContextMiddleware(_ =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        var context = CreateHttpContext(user.Id, company.Id, includeSecurityStamp: false);
+        await middleware.InvokeAsync(context, dbContext, CreateJwtService());
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
+        Assert.False(nextCalled);
+    }
+
+    [Fact]
+    public async Task Password_hash_change_invalidates_existing_access_token()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<PCSDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var dbContext = new PCSDbContext(options);
+        await dbContext.Database.EnsureCreatedAsync();
+
+        var (user, company) = await SeedAsync(
+            dbContext,
+            userIsDeleted: false,
+            membershipIsDeleted: false);
+
+        var jwtService = CreateJwtService();
+        var context = CreateHttpContext(user.Id, company.Id);
+        user.PasswordHash = "changed-password-hash";
+        await dbContext.SaveChangesAsync();
+
+        bool nextCalled = false;
+        var middleware = new TenantContextMiddleware(_ =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(context, dbContext, jwtService);
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
+        Assert.False(nextCalled);
+    }
+
+    private static IJwtService CreateJwtService()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:Secret"] = "pcs-unit-test-secret-at-least-32-characters",
+                ["Jwt:Issuer"] = "PCS.Tests",
+                ["Jwt:Audience"] = "PCS.Tests",
+                ["Jwt:ExpirationMinutes"] = "60"
+            })
+            .Build();
+
+        return new JwtService(configuration);
+    }
+
     private static DefaultHttpContext CreateHttpContext(
         Guid userId,
         Guid companyId,
-        bool isPlatformAdmin = false)
+        bool isPlatformAdmin = false,
+        bool includeSecurityStamp = true)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, userId.ToString()),
             new("company_id", companyId.ToString())
         };
+
+        if (includeSecurityStamp)
+        {
+            claims.Add(new Claim(
+                "security_stamp",
+                CreateJwtService().CreateSecurityStamp(userId, "not-used")));
+        }
 
         if (isPlatformAdmin)
         {

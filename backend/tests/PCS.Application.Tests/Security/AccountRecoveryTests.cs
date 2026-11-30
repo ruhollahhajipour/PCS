@@ -358,12 +358,15 @@ public sealed class AccountRecoveryTests
 
     private sealed class StubJwtService : IJwtService
     {
+        public string CreateSecurityStamp(Guid userId, string passwordHash) => "test-stamp";
+
         public string GenerateToken(
             Guid userId,
             string username,
             IEnumerable<string> roles,
             IEnumerable<string> permissions,
             Guid? companyId,
-            bool isPlatformAdmin) => "test-token";
+            bool isPlatformAdmin,
+            string securityStamp) => "test-token";
     }
 }
