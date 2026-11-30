@@ -4,10 +4,22 @@ on:
   push:
     branches:
       - "ai/**"
+      - "fix/**"
       - "feature/project-planning-architecture"
     paths:
       - "installer/**"
       - "backend/src/PCS.Installer/**"
+      - "backend/tests/PCS.Installer.Tests/**"
+      - "backend/src/PCS.Launcher/**"
+      - "backend/src/PCS.API/**"
+      - "backend/src/PCS.Infrastructure/**"
+      - "frontend/**"
+      - ".github/workflows/installer-build.yml"
+  pull_request:
+    paths:
+      - "installer/**"
+      - "backend/src/PCS.Installer/**"
+      - "backend/tests/PCS.Installer.Tests/**"
       - "backend/src/PCS.Launcher/**"
       - "backend/src/PCS.API/**"
       - "backend/src/PCS.Infrastructure/**"
@@ -43,6 +55,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Test installer uninstall safety and data retention
+        run: dotnet test backend/tests/PCS.Installer.Tests/PCS.Installer.Tests.csproj --configuration Release
+
       - name: Build release (frontend, API, launcher, installer)
         shell: pwsh
         run: ./installer/scripts/build-release.ps1
@@ -58,7 +73,7 @@ jobs:
       - name: Install EF Core CLI
         shell: pwsh
         run: |
-          dotnet tool install --global dotnet-ef --version 10.0.10
+          dotnet tool install --global dotnet-ef --version 10.0.14
           "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       # The wizard cannot run headless, so reproduce what it lays down:
