@@ -13,6 +13,17 @@ on:
       - "backend/src/PCS.API/**"
       - "backend/src/PCS.Infrastructure/**"
       - "frontend/**"
+      - "backend/tests/PCS.Installer.Tests/**"
+      - ".github/workflows/installer-build.yml"
+  pull_request:
+    paths:
+      - "installer/**"
+      - "backend/src/PCS.Installer/**"
+      - "backend/tests/PCS.Installer.Tests/**"
+      - "backend/src/PCS.Launcher/**"
+      - "backend/src/PCS.API/**"
+      - "backend/src/PCS.Infrastructure/**"
+      - "frontend/**"
       - ".github/workflows/installer-build.yml"
   workflow_dispatch:
 
