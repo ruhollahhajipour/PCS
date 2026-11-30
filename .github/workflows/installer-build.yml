@@ -13,7 +13,6 @@ on:
       - "backend/src/PCS.API/**"
       - "backend/src/PCS.Infrastructure/**"
       - "frontend/**"
-      - "backend/tests/PCS.Installer.Tests/**"
       - ".github/workflows/installer-build.yml"
   pull_request:
     paths:
