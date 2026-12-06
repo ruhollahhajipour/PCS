@@ -206,7 +206,8 @@ public sealed class TenantContextMiddlewareTests
         var inactiveContext = CreateHttpContext(
             user.Id,
             inactiveCompany.Id,
-            isPlatformAdmin: true);
+            isPlatformAdmin: true,
+            roles: ["SUPER_ADMIN"]);
 
         await inactiveMiddleware.InvokeAsync(inactiveContext, dbContext, CreateJwtService());
 
@@ -222,7 +223,8 @@ public sealed class TenantContextMiddlewareTests
         var deletedContext = CreateHttpContext(
             user.Id,
             deletedCompany.Id,
-            isPlatformAdmin: true);
+            isPlatformAdmin: true,
+            roles: ["SUPER_ADMIN"]);
 
         await deletedMiddleware.InvokeAsync(deletedContext, dbContext, CreateJwtService());
 
@@ -318,6 +320,101 @@ public sealed class TenantContextMiddlewareTests
     }
 
     [Fact]
+    public async Task Role_assignment_revocation_invalidates_an_existing_access_token()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<PCSDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var dbContext = new PCSDbContext(options);
+        await dbContext.Database.EnsureCreatedAsync();
+
+        var (user, company) = await SeedAsync(
+            dbContext,
+            userIsDeleted: false,
+            membershipIsDeleted: false);
+
+        var role = new Role
+        {
+            Id = Guid.NewGuid(),
+            Code = "PROJECT_EDITOR",
+            Name = "Project Editor",
+            Scope = "Company",
+            IsActive = true
+        };
+        var permission = new Permission
+        {
+            Id = Guid.NewGuid(),
+            Code = "PMS_PROJECT_EDIT",
+            Name = "Edit project",
+            Module = "PMS",
+            IsActive = true
+        };
+        var assignment = new UserRole
+        {
+            UserId = user.Id,
+            RoleId = role.Id,
+            CompanyId = company.Id,
+            IsActive = true
+        };
+        dbContext.AddRange(
+            role,
+            permission,
+            assignment,
+            new RolePermission { RoleId = role.Id, PermissionId = permission.Id });
+        await dbContext.SaveChangesAsync();
+
+        var jwtService = CreateJwtService();
+        string originalStamp = jwtService.CreateSecurityStamp(
+            user.Id,
+            user.PasswordHash,
+            company.Id,
+            ["PROJECT_EDITOR"],
+            ["PMS_PROJECT_EDIT"]);
+
+        bool firstNextCalled = false;
+        var middleware = new TenantContextMiddleware(_ =>
+        {
+            firstNextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        var firstContext = CreateHttpContext(
+            user.Id,
+            company.Id,
+            securityStamp: originalStamp,
+            roles: ["PROJECT_EDITOR"],
+            permissions: ["PMS_PROJECT_EDIT"]);
+        await middleware.InvokeAsync(firstContext, dbContext, jwtService);
+
+        Assert.Equal(StatusCodes.Status200OK, firstContext.Response.StatusCode);
+        Assert.True(firstNextCalled);
+
+        assignment.IsActive = false;
+        await dbContext.SaveChangesAsync();
+
+        bool secondNextCalled = false;
+        var secondMiddleware = new TenantContextMiddleware(_ =>
+        {
+            secondNextCalled = true;
+            return Task.CompletedTask;
+        });
+        var secondContext = CreateHttpContext(
+            user.Id,
+            company.Id,
+            securityStamp: originalStamp,
+            roles: ["PROJECT_EDITOR"],
+            permissions: ["PMS_PROJECT_EDIT"]);
+        await secondMiddleware.InvokeAsync(secondContext, dbContext, jwtService);
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, secondContext.Response.StatusCode);
+        Assert.False(secondNextCalled);
+    }
+
+    [Fact]
     public async Task Missing_security_stamp_is_rejected()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -404,7 +501,10 @@ public sealed class TenantContextMiddlewareTests
         Guid userId,
         Guid companyId,
         bool isPlatformAdmin = false,
-        bool includeSecurityStamp = true)
+        bool includeSecurityStamp = true,
+        string? securityStamp = null,
+        IEnumerable<string>? roles = null,
+        IEnumerable<string>? permissions = null)
     {
         var claims = new List<Claim>
         {
@@ -412,11 +512,29 @@ public sealed class TenantContextMiddlewareTests
             new("company_id", companyId.ToString())
         };
 
+        string[] roleValues = roles?.ToArray() ?? [];
+        string[] permissionValues = permissions?.ToArray() ?? [];
+
+        foreach (string role in roleValues)
+        {
+            claims.Add(new Claim(ClaimTypes.Role, role));
+        }
+
+        foreach (string permission in permissionValues)
+        {
+            claims.Add(new Claim("permission", permission));
+        }
+
         if (includeSecurityStamp)
         {
             claims.Add(new Claim(
                 "security_stamp",
-                CreateJwtService().CreateSecurityStamp(userId, "not-used")));
+                securityStamp ?? CreateJwtService().CreateSecurityStamp(
+                    userId,
+                    "not-used",
+                    companyId,
+                    roleValues,
+                    permissionValues)));
         }
 
         if (isPlatformAdmin)
