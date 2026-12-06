@@ -417,9 +417,14 @@ public sealed class ProjectCalendarService : IProjectCalendarService
             throw new ArgumentException($"Invalid time-zone identifier '{request.TimeZoneId}'.");
         }
 
-        if (request.Days is null)
+        if (request.Days is null || request.Days.Any(x => x is null))
         {
-            throw new ArgumentException("Calendar day definitions are required.");
+            throw new ArgumentException("Calendar day definitions are required and cannot contain null rows.");
+        }
+
+        if (request.Days.Any(x => x.Intervals is null))
+        {
+            throw new ArgumentException("Working interval collections cannot be null.");
         }
 
         var weekly = request.Days.Where(x => x.DayOfWeek.HasValue).ToList();
