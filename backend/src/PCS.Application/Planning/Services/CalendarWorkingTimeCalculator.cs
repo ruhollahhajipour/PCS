@@ -86,7 +86,7 @@ public sealed class CalendarWorkingTimeCalculator
                     return interval.EndUtc;
                 }
 
-                if (instant > interval.StartUtc && instant <= interval.EndUtc)
+                if (instant >= interval.StartUtc && instant <= interval.EndUtc)
                 {
                     return instant;
                 }
@@ -160,7 +160,10 @@ public sealed class CalendarWorkingTimeCalculator
             }
 
             remainingTicks -= availableTicks;
-            cursor = NormalizeBackward(interval.StartUtc);
+            // Move strictly before the consumed interval. Normalizing the exact
+            // start boundary is intentionally inclusive for zero-duration
+            // milestones and would otherwise select the same interval again.
+            cursor = NormalizeBackward(interval.StartUtc.AddTicks(-1));
         }
 
         throw new InvalidOperationException(
@@ -256,7 +259,7 @@ public sealed class CalendarWorkingTimeCalculator
         {
             foreach (var interval in GetIntervals(localDate.AddDays(offset)).OrderByDescending(x => x.EndUtc))
             {
-                if (instant > interval.StartUtc && instant <= interval.EndUtc)
+                if (instant >= interval.StartUtc && instant <= interval.EndUtc)
                 {
                     return interval;
                 }
