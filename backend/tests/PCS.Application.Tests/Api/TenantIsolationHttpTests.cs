@@ -186,8 +186,7 @@ public sealed class TenantIsolationHttpTests
                 Name = "Alice confidential activity",
                 Duration = 5,
                 RemainingDuration = 5,
-                Status = "NotStarted",
-                IsActive = true
+                Status = "NotStarted"
             });
             await db.SaveChangesAsync();
         }
