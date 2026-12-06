@@ -38,8 +38,17 @@ public sealed class ProjectCalendarDayConfiguration
         builder.HasIndex(x => new
         {
             x.CalendarId,
-            x.DayOfWeek,
+            x.DayOfWeek
+        })
+            .IsUnique()
+            .HasFilter("[DayOfWeek] IS NOT NULL");
+
+        builder.HasIndex(x => new
+        {
+            x.CalendarId,
             x.ExceptionDate
-        }).IsUnique();
+        })
+            .IsUnique()
+            .HasFilter("[ExceptionDate] IS NOT NULL");
     }
 }
