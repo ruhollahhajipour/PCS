@@ -167,6 +167,9 @@ public class PCSDbContext : DbContext
     public DbSet<ProjectCalendar> ProjectCalendars
         => Set<ProjectCalendar>();
 
+    public DbSet<ProjectCalendarDay> ProjectCalendarDays
+        => Set<ProjectCalendarDay>();
+
     public DbSet<ProgressEntry> ProgressEntries
         => Set<ProgressEntry>();
 
@@ -328,6 +331,12 @@ public class PCSDbContext : DbContext
                 IsGlobalTenantScope ||
                 (CurrentCompanyId.HasValue &&
                  x.Project.CompanyId == CurrentCompanyId));
+
+        modelBuilder.Entity<ProjectCalendarDay>()
+            .HasQueryFilter("PCS.Tenant", x =>
+                IsGlobalTenantScope ||
+                (CurrentCompanyId.HasValue &&
+                 x.Calendar.Project.CompanyId == CurrentCompanyId));
 
         modelBuilder.Entity<ProgressEntry>()
             .HasQueryFilter("PCS.Tenant", x =>
