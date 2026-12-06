@@ -92,9 +92,10 @@ public sealed class CalendarAwareCpmEngine
             var calculator = calculators[activityCalendar.Id];
             DateTimeOffset start;
 
+            DateTimeOffset projectBound = calculator.NormalizeForward(projectStartUtc);
             if (!incoming.TryGetValue(activity.Id, out var predecessors))
             {
-                start = calculator.NormalizeForward(projectStartUtc);
+                start = projectBound;
             }
             else
             {
@@ -121,7 +122,13 @@ public sealed class CalendarAwareCpmEngine
                     }
                 }
 
-                start = calculator.NormalizeForward(earliest ?? projectStartUtc);
+                // No activity may be scheduled before the normalized project start,
+                // including SF/FF networks whose inverse duration arithmetic can
+                // otherwise produce an earlier candidate.
+                DateTimeOffset constrainedStart = earliest is null || earliest.Value < projectBound
+                    ? projectBound
+                    : earliest.Value;
+                start = calculator.NormalizeForward(constrainedStart);
             }
 
             earlyStart[activity.Id] = start;
