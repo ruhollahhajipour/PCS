@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.EntityFrameworkCore;
 using PCS.Application.Common.Models;
 
 namespace PCS.API.Middleware;
@@ -67,11 +68,21 @@ public sealed class ExceptionMiddleware
                 .GetRequiredService<IHostEnvironment>()
                 .IsEnvironment("Testing"))
             {
+                string diagnostic = ex.ToString();
+                if (ex is DbUpdateConcurrencyException concurrency)
+                {
+                    string entries = string.Join(
+                        ", ",
+                        concurrency.Entries.Select(entry =>
+                            $"{entry.Metadata.ClrType.Name}:{entry.State}"));
+                    diagnostic += $"{Environment.NewLine}Entries: {entries}";
+                }
+
                 await context.Response.WriteAsJsonAsync(new
                 {
                     Success = false,
                     Message = message,
-                    Diagnostic = ex.ToString()
+                    Diagnostic = diagnostic
                 });
                 return;
             }
