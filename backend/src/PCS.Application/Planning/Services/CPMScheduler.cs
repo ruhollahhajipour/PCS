@@ -4,29 +4,34 @@ using PCS.Domain.Entities.Planning;
 
 namespace PCS.Application.Planning.Services;
 
-public class CpmScheduler : ICpmScheduler
+public sealed class CpmScheduler : ICpmScheduler
 {
     private readonly IActivityRepository _activityRepository;
     private readonly IActivityRelationshipRepository _relationshipRepository;
+    private readonly IProjectCalendarRepository _calendarRepository;
+    private readonly CalendarWorkingTimeCalculator _workingTime;
 
     public CpmScheduler(
         IActivityRepository activityRepository,
-        IActivityRelationshipRepository relationshipRepository)
+        IActivityRelationshipRepository relationshipRepository,
+        IProjectCalendarRepository calendarRepository,
+        CalendarWorkingTimeCalculator workingTime)
     {
         _activityRepository = activityRepository;
         _relationshipRepository = relationshipRepository;
+        _calendarRepository = calendarRepository;
+        _workingTime = workingTime;
     }
 
-    private async Task<List<Activity>> LoadActivities(
-        Guid projectId)
+    private async Task<List<Activity>> LoadActivities(Guid projectId)
     {
         if (projectId == Guid.Empty)
+        {
             throw new ArgumentException("ProjectId is required.", nameof(projectId));
+        }
 
-        var activities = await _activityRepository
-            .GetProjectActivitiesAsync(projectId);
-
-        var invalidActivity = activities.FirstOrDefault(x =>
+        List<Activity> activities = await _activityRepository.GetProjectActivitiesAsync(projectId);
+        Activity? invalidActivity = activities.FirstOrDefault(x =>
             x.Duration < 0 || x.ProjectId != projectId);
 
         if (invalidActivity is not null)
@@ -44,200 +49,443 @@ public class CpmScheduler : ICpmScheduler
         Guid projectId,
         IReadOnlyCollection<Activity> activities)
     {
-        var relationships =
-            await _relationshipRepository
-                .GetByProjectAsync(projectId);
+        List<ActivityRelationship> relationships =
+            await _relationshipRepository.GetByProjectAsync(projectId);
 
-        return CpmNetworkValidator.Validate(
-                projectId,
-                activities,
-                relationships)
-            .ToList();
+        return CpmNetworkValidator.Validate(projectId, activities, relationships).ToList();
     }
 
-    private static string NormalizeRelationshipType(
-        ActivityRelationship relationship)
+    private async Task<(ProjectCalendar DefaultCalendar, Dictionary<Guid, ProjectCalendar> Calendars, DateTimeOffset ProjectStartAt)>
+        LoadCalendarContextAsync(Guid projectId)
     {
-        return relationship.Type
-            .Trim()
-            .ToUpperInvariant();
+        List<ProjectCalendar> calendars = await _calendarRepository.GetProjectCalendarsAsync(projectId);
+        ProjectCalendar[] defaults = calendars
+            .Where(calendar => calendar.IsDefault && calendar.IsActive)
+            .ToArray();
+
+        if (defaults.Length != 1)
+        {
+            throw new InvalidOperationException(
+                defaults.Length == 0
+                    ? "The project has no active default calendar. Configure a default calendar before scheduling."
+                    : "The project has more than one active default calendar. Correct the calendar configuration before scheduling.");
+        }
+
+        ProjectCalendar defaultCalendar = defaults[0];
+        if (defaultCalendar.Project is null)
+        {
+            throw new InvalidOperationException(
+                "The project calendar repository did not load the owning project.");
+        }
+
+        Dictionary<Guid, ProjectCalendar> calendarMap = calendars
+            .Where(calendar => calendar.IsActive)
+            .ToDictionary(calendar => calendar.Id);
+
+        DateTimeOffset projectStartAt = _workingTime.GetFirstWorkingInstant(
+            defaultCalendar,
+            defaultCalendar.Project.StartDate);
+
+        return (defaultCalendar, calendarMap, projectStartAt);
     }
 
-    public async Task<CpmResultDto> ScheduleProjectAsync(
-        Guid projectId)
+    private static ProjectCalendar ResolveActivityCalendar(
+        Activity activity,
+        ProjectCalendar defaultCalendar,
+        IReadOnlyDictionary<Guid, ProjectCalendar> calendars)
     {
-        // Load the project network once. The previous implementation reloaded
-        // activities and relationships for each pass and persisted intermediate
-        // states, multiplying database round-trips and exposing partial schedules.
-        var activities = await LoadActivities(projectId);
-        var relationships = await LoadRelationships(projectId, activities);
-        var orderedActivities = BuildTopologicalOrder(activities, relationships);
-        var activityMap = activities.ToDictionary(x => x.Id);
+        if (!activity.CalendarId.HasValue)
+        {
+            return defaultCalendar;
+        }
 
-        var incoming = relationships
-            .GroupBy(x => x.SuccessorId)
+        if (!calendars.TryGetValue(activity.CalendarId.Value, out ProjectCalendar? calendar))
+        {
+            throw new InvalidOperationException(
+                $"Activity '{activity.Code}' references an inactive or inaccessible calendar.");
+        }
+
+        if (calendar.ProjectId != activity.ProjectId)
+        {
+            throw new InvalidOperationException(
+                $"Activity '{activity.Code}' references a calendar from another project.");
+        }
+
+        return calendar;
+    }
+
+    private static string NormalizeRelationshipType(ActivityRelationship relationship) =>
+        relationship.Type.Trim().ToUpperInvariant();
+
+    private DateTimeOffset ApplyLag(
+        ProjectCalendar projectCalendar,
+        DateTimeOffset instant,
+        int lag)
+    {
+        if (lag == 0)
+        {
+            return instant;
+        }
+
+        return lag > 0
+            ? _workingTime.AddWorkingDays(projectCalendar, instant, lag)
+            : _workingTime.SubtractWorkingDays(projectCalendar, instant, Math.Abs((decimal)lag));
+    }
+
+    private DateTimeOffset AddActivityDuration(
+        ProjectCalendar calendar,
+        DateTimeOffset start,
+        int duration) =>
+        duration == 0
+            ? start
+            : _workingTime.AddWorkingDays(calendar, start, duration);
+
+    private DateTimeOffset SubtractActivityDuration(
+        ProjectCalendar calendar,
+        DateTimeOffset finish,
+        int duration) =>
+        duration == 0
+            ? finish
+            : _workingTime.SubtractWorkingDays(calendar, finish, duration);
+
+    public Task<CpmResultDto> ScheduleProjectAsync(Guid projectId) =>
+        CalculateCoreAsync(projectId, persistLegacyFields: true);
+
+    public Task<CpmResultDto> CalculateProjectAsync(Guid projectId) =>
+        CalculateCoreAsync(projectId, persistLegacyFields: false);
+
+    private async Task<CpmResultDto> CalculateCoreAsync(
+        Guid projectId,
+        bool persistLegacyFields)
+    {
+        List<Activity> activities = await LoadActivities(projectId);
+        List<ActivityRelationship> relationships = await LoadRelationships(projectId, activities);
+        List<Activity> orderedActivities = BuildTopologicalOrder(activities, relationships);
+        Dictionary<Guid, Activity> activityMap = activities.ToDictionary(x => x.Id);
+
+        (ProjectCalendar defaultCalendar,
+            Dictionary<Guid, ProjectCalendar> calendars,
+            DateTimeOffset projectStartAt) = await LoadCalendarContextAsync(projectId);
+
+        Dictionary<Guid, ProjectCalendar> activityCalendars = activities.ToDictionary(
+            activity => activity.Id,
+            activity => ResolveActivityCalendar(activity, defaultCalendar, calendars));
+
+        Dictionary<Guid, List<ActivityRelationship>> incoming = relationships
+            .GroupBy(relationship => relationship.SuccessorId)
             .ToDictionary(
                 group => group.Key,
                 group => group
                     .OrderBy(x => activityMap[x.PredecessorId].Code, StringComparer.Ordinal)
                     .ToList());
 
-        foreach (var activity in orderedActivities)
+        var earlyStarts = new Dictionary<Guid, DateTimeOffset>(activities.Count);
+        var earlyFinishes = new Dictionary<Guid, DateTimeOffset>(activities.Count);
+
+        foreach (Activity activity in orderedActivities)
         {
-            var duration = Math.Max(0, activity.Duration);
-            if (!incoming.TryGetValue(activity.Id, out var predecessors))
-            {
-                activity.EarlyStart = 0;
-                activity.EarlyFinish = duration;
-                continue;
-            }
+            ProjectCalendar activityCalendar = activityCalendars[activity.Id];
+            DateTimeOffset earliestStart = _workingTime.NormalizeToNextWorkingTime(
+                activityCalendar,
+                projectStartAt);
 
-            var earliestStart = 0;
-            foreach (var relationship in predecessors)
+            if (incoming.TryGetValue(activity.Id, out List<ActivityRelationship>? predecessors))
             {
-                var predecessor = activityMap[relationship.PredecessorId];
-                var lag = relationship.Lag;
-                var candidateStart = NormalizeRelationshipType(relationship) switch
+                foreach (ActivityRelationship relationship in predecessors)
                 {
-                    "FS" => predecessor.EarlyFinish + lag,
-                    "SS" => predecessor.EarlyStart + lag,
-                    "FF" => predecessor.EarlyFinish + lag - duration,
-                    "SF" => predecessor.EarlyStart + lag - duration,
-                    _ => throw new InvalidOperationException(
-                        $"Unsupported relationship type '{relationship.Type}'.")
-                };
+                    Activity predecessor = activityMap[relationship.PredecessorId];
+                    DateTimeOffset predecessorStart = earlyStarts[predecessor.Id];
+                    DateTimeOffset predecessorFinish = earlyFinishes[predecessor.Id];
+                    int lag = relationship.Lag;
 
-                earliestStart = Math.Max(earliestStart, candidateStart);
+                    DateTimeOffset candidateStart = NormalizeRelationshipType(relationship) switch
+                    {
+                        "FS" => ApplyLag(defaultCalendar, predecessorFinish, lag),
+                        "SS" => ApplyLag(defaultCalendar, predecessorStart, lag),
+                        "FF" => SubtractActivityDuration(
+                            activityCalendar,
+                            ApplyLag(defaultCalendar, predecessorFinish, lag),
+                            activity.Duration),
+                        "SF" => SubtractActivityDuration(
+                            activityCalendar,
+                            ApplyLag(defaultCalendar, predecessorStart, lag),
+                            activity.Duration),
+                        _ => throw new InvalidOperationException(
+                            $"Unsupported relationship type '{relationship.Type}'.")
+                    };
+
+                    if (candidateStart > earliestStart)
+                    {
+                        earliestStart = candidateStart;
+                    }
+                }
             }
 
-            activity.EarlyStart = Math.Max(0, earliestStart);
-            activity.EarlyFinish = activity.EarlyStart + duration;
+            earliestStart = _workingTime.NormalizeToNextWorkingTime(activityCalendar, earliestStart);
+            DateTimeOffset earliestFinish = AddActivityDuration(
+                activityCalendar,
+                earliestStart,
+                activity.Duration);
+
+            earlyStarts.Add(activity.Id, earliestStart);
+            earlyFinishes.Add(activity.Id, earliestFinish);
         }
 
-        var projectFinish = activities.Count == 0
-            ? 0
-            : activities.Max(x => x.EarlyFinish);
+        DateTimeOffset projectFinishAt = activities.Count == 0
+            ? projectStartAt
+            : earlyFinishes.Values.Max();
 
-        var outgoing = relationships
-            .GroupBy(x => x.PredecessorId)
+        Dictionary<Guid, List<ActivityRelationship>> outgoing = relationships
+            .GroupBy(relationship => relationship.PredecessorId)
             .ToDictionary(
                 group => group.Key,
                 group => group
                     .OrderBy(x => activityMap[x.SuccessorId].Code, StringComparer.Ordinal)
                     .ToList());
 
-        foreach (var activity in orderedActivities.AsEnumerable().Reverse())
+        var lateStarts = new Dictionary<Guid, DateTimeOffset>(activities.Count);
+        var lateFinishes = new Dictionary<Guid, DateTimeOffset>(activities.Count);
+
+        foreach (Activity activity in orderedActivities.AsEnumerable().Reverse())
         {
-            var duration = Math.Max(0, activity.Duration);
-            if (!outgoing.TryGetValue(activity.Id, out var successors))
-            {
-                activity.LateFinish = projectFinish;
-                activity.LateStart = activity.LateFinish - duration;
-                continue;
-            }
+            ProjectCalendar activityCalendar = activityCalendars[activity.Id];
+            DateTimeOffset latestFinish = projectFinishAt;
 
-            // Every activity must finish by the project completion date, even when
-            // SS/SF relationships alone would otherwise allow it to drift later.
-            var latestFinish = projectFinish;
-            foreach (var relationship in successors)
+            if (outgoing.TryGetValue(activity.Id, out List<ActivityRelationship>? successors))
             {
-                var successor = activityMap[relationship.SuccessorId];
-                var lag = relationship.Lag;
-                var candidateFinish = NormalizeRelationshipType(relationship) switch
+                foreach (ActivityRelationship relationship in successors)
                 {
-                    "FS" => successor.LateStart - lag,
-                    "SS" => successor.LateStart - lag + duration,
-                    "FF" => successor.LateFinish - lag,
-                    "SF" => successor.LateFinish - lag + duration,
-                    _ => throw new InvalidOperationException(
-                        $"Unsupported relationship type '{relationship.Type}'.")
-                };
+                    Activity successor = activityMap[relationship.SuccessorId];
+                    DateTimeOffset successorLateStart = lateStarts[successor.Id];
+                    DateTimeOffset successorLateFinish = lateFinishes[successor.Id];
+                    int lag = relationship.Lag;
 
-                latestFinish = Math.Min(latestFinish, candidateFinish);
-            }
-
-            activity.LateFinish = latestFinish;
-            activity.LateStart = activity.LateFinish - duration;
-        }
-
-        foreach (var activity in activities)
-        {
-            activity.TotalFloat = activity.LateStart - activity.EarlyStart;
-
-            if (!outgoing.TryGetValue(activity.Id, out var successors))
-            {
-                activity.FreeFloat = activity.TotalFloat;
-            }
-            else
-            {
-                var freeFloatCandidates = successors.Select(relationship =>
-                {
-                    var successor = activityMap[relationship.SuccessorId];
-                    var lag = relationship.Lag;
-                    return NormalizeRelationshipType(relationship) switch
+                    DateTimeOffset candidateFinish = NormalizeRelationshipType(relationship) switch
                     {
-                        "FS" => successor.EarlyStart - activity.EarlyFinish - lag,
-                        "SS" => successor.EarlyStart - activity.EarlyStart - lag,
-                        "FF" => successor.EarlyFinish - activity.EarlyFinish - lag,
-                        "SF" => successor.EarlyFinish - activity.EarlyStart - lag,
+                        "FS" => ApplyLag(defaultCalendar, successorLateStart, -lag),
+                        "SS" => AddActivityDuration(
+                            activityCalendar,
+                            ApplyLag(defaultCalendar, successorLateStart, -lag),
+                            activity.Duration),
+                        "FF" => ApplyLag(defaultCalendar, successorLateFinish, -lag),
+                        "SF" => AddActivityDuration(
+                            activityCalendar,
+                            ApplyLag(defaultCalendar, successorLateFinish, -lag),
+                            activity.Duration),
                         _ => throw new InvalidOperationException(
                             $"Unsupported relationship type '{relationship.Type}'.")
                     };
-                });
 
-                activity.FreeFloat = freeFloatCandidates.Min();
+                    if (candidateFinish < latestFinish)
+                    {
+                        latestFinish = candidateFinish;
+                    }
+                }
             }
 
-            activity.DrivingFloat = activity.FreeFloat;
-            activity.IsCritical = activity.TotalFloat <= 0;
-            _activityRepository.Update(activity);
-        }
+            DateTimeOffset latestStart = SubtractActivityDuration(
+                activityCalendar,
+                latestFinish,
+                activity.Duration);
 
-        // One SaveChanges keeps the calculated schedule atomic at the EF unit-of-work level.
-        await _activityRepository.SaveChangesAsync();
+            lateStarts.Add(activity.Id, latestStart);
+            lateFinishes.Add(activity.Id, latestFinish);
+        }
 
         var result = new CpmResultDto
         {
             ProjectId = projectId,
-            ProjectDuration = Math.Max(0, projectFinish),
+            ProjectStartAt = projectStartAt,
+            ProjectFinishAt = projectFinishAt,
+            ProjectDurationWorkingMinutes = ToLongMinutes(
+                _workingTime.GetWorkingMinutesBetween(
+                    defaultCalendar,
+                    projectStartAt,
+                    projectFinishAt)),
+            ProjectDuration = ToLegacyWorkingDays(
+                _workingTime.GetSignedWorkingMinutesBetween(
+                    defaultCalendar,
+                    projectStartAt,
+                    projectFinishAt),
+                defaultCalendar),
             TotalActivities = activities.Count
         };
 
-        foreach (var activity in activities)
+        foreach (Activity activity in activities)
         {
+            ProjectCalendar activityCalendar = activityCalendars[activity.Id];
+            DateTimeOffset earlyStart = earlyStarts[activity.Id];
+            DateTimeOffset earlyFinish = earlyFinishes[activity.Id];
+            DateTimeOffset lateStart = lateStarts[activity.Id];
+            DateTimeOffset lateFinish = lateFinishes[activity.Id];
+
+            long totalFloatMinutes = ToLongMinutes(
+                _workingTime.GetSignedWorkingMinutesBetween(
+                    activityCalendar,
+                    earlyStart,
+                    lateStart));
+
+            long freeFloatMinutes;
+            if (!outgoing.TryGetValue(activity.Id, out List<ActivityRelationship>? successors))
+            {
+                freeFloatMinutes = totalFloatMinutes;
+            }
+            else
+            {
+                freeFloatMinutes = successors
+                    .Select(relationship =>
+                    {
+                        Activity successor = activityMap[relationship.SuccessorId];
+                        DateTimeOffset allowedAnchor = NormalizeRelationshipType(relationship) switch
+                        {
+                            "FS" => ApplyLag(
+                                defaultCalendar,
+                                earlyStarts[successor.Id],
+                                -relationship.Lag),
+                            "SS" => ApplyLag(
+                                defaultCalendar,
+                                earlyStarts[successor.Id],
+                                -relationship.Lag),
+                            "FF" => ApplyLag(
+                                defaultCalendar,
+                                earlyFinishes[successor.Id],
+                                -relationship.Lag),
+                            "SF" => ApplyLag(
+                                defaultCalendar,
+                                earlyFinishes[successor.Id],
+                                -relationship.Lag),
+                            _ => throw new InvalidOperationException(
+                                $"Unsupported relationship type '{relationship.Type}'.")
+                        };
+
+                        DateTimeOffset activityAnchor = NormalizeRelationshipType(relationship) switch
+                        {
+                            "FS" or "FF" => earlyFinish,
+                            "SS" or "SF" => earlyStart,
+                            _ => throw new InvalidOperationException(
+                                $"Unsupported relationship type '{relationship.Type}'.")
+                        };
+
+                        return ToLongMinutes(
+                            _workingTime.GetSignedWorkingMinutesBetween(
+                                activityCalendar,
+                                activityAnchor,
+                                allowedAnchor));
+                    })
+                    .Min();
+            }
+
+            long drivingFloatMinutes = freeFloatMinutes;
+            bool isCritical = totalFloatMinutes <= 0;
+
+            int earlyStartOffset = ToLegacyOffset(defaultCalendar, projectStartAt, earlyStart);
+            int earlyFinishOffset = ToLegacyOffset(defaultCalendar, projectStartAt, earlyFinish);
+            int lateStartOffset = ToLegacyOffset(defaultCalendar, projectStartAt, lateStart);
+            int lateFinishOffset = ToLegacyOffset(defaultCalendar, projectStartAt, lateFinish);
+
+            int totalFloatDays = ToLegacyWorkingDays(totalFloatMinutes, activityCalendar);
+            int freeFloatDays = ToLegacyWorkingDays(freeFloatMinutes, activityCalendar);
+            int drivingFloatDays = ToLegacyWorkingDays(drivingFloatMinutes, activityCalendar);
+
+            if (persistLegacyFields)
+            {
+                activity.EarlyStart = earlyStartOffset;
+                activity.EarlyFinish = earlyFinishOffset;
+                activity.LateStart = lateStartOffset;
+                activity.LateFinish = lateFinishOffset;
+                activity.TotalFloat = totalFloatDays;
+                activity.FreeFloat = freeFloatDays;
+                activity.DrivingFloat = drivingFloatDays;
+                activity.IsCritical = isCritical;
+                _activityRepository.Update(activity);
+            }
+
             result.Activities.Add(new CpmActivityDto
             {
                 Id = activity.Id,
                 Code = activity.Code,
                 Name = activity.Name,
                 Duration = Math.Max(0, activity.Duration),
-                EarlyStart = activity.EarlyStart,
-                EarlyFinish = activity.EarlyFinish,
-                LateStart = activity.LateStart,
-                LateFinish = activity.LateFinish,
-                TotalFloat = activity.TotalFloat,
-                FreeFloat = activity.FreeFloat,
-                IsCritical = activity.IsCritical
+                EarlyStart = earlyStartOffset,
+                EarlyFinish = earlyFinishOffset,
+                LateStart = lateStartOffset,
+                LateFinish = lateFinishOffset,
+                EarlyStartAt = earlyStart,
+                EarlyFinishAt = earlyFinish,
+                LateStartAt = lateStart,
+                LateFinishAt = lateFinish,
+                TotalFloat = totalFloatDays,
+                FreeFloat = freeFloatDays,
+                TotalFloatWorkingMinutes = totalFloatMinutes,
+                FreeFloatWorkingMinutes = freeFloatMinutes,
+                DrivingFloatWorkingMinutes = drivingFloatMinutes,
+                IsCritical = isCritical
             });
         }
 
-        result.CriticalPath = activities
-            .Where(x => x.IsCritical)
-            .OrderBy(x => x.EarlyStart)
-            .ThenBy(x => x.EarlyFinish)
-            .ThenBy(x => x.Code, StringComparer.Ordinal)
-            .Select(x => x.Code)
+        result.CriticalPath = result.Activities
+            .Where(activity => activity.IsCritical)
+            .OrderBy(activity => activity.EarlyStartAt)
+            .ThenBy(activity => activity.EarlyFinishAt)
+            .ThenBy(activity => activity.Code, StringComparer.Ordinal)
+            .Select(activity => activity.Code)
             .ToList();
 
         result.CriticalActivitiesCount = result.CriticalPath.Count;
+
+        if (persistLegacyFields)
+        {
+            await _activityRepository.SaveChangesAsync();
+        }
+
         return result;
     }
 
-    public async Task<List<Activity>> TopologicalSortAsync(
-        Guid projectId)
+    private int ToLegacyOffset(
+        ProjectCalendar projectCalendar,
+        DateTimeOffset projectStartAt,
+        DateTimeOffset instant) =>
+        ToLegacyWorkingDays(
+            _workingTime.GetSignedWorkingMinutesBetween(
+                projectCalendar,
+                projectStartAt,
+                instant),
+            projectCalendar);
+
+    private static int ToLegacyWorkingDays(
+        decimal workingMinutes,
+        ProjectCalendar calendar)
     {
-        var activities = await LoadActivities(projectId);
-        var relationships = await LoadRelationships(projectId, activities);
+        decimal minutesPerDay = calendar.WorkingHoursPerDay * 60m;
+        if (minutesPerDay <= 0m)
+        {
+            throw new InvalidOperationException(
+                $"Calendar '{calendar.Name}' must define positive working hours per day.");
+        }
+
+        decimal days = decimal.Truncate(workingMinutes / minutesPerDay);
+        if (days > int.MaxValue || days < int.MinValue)
+        {
+            throw new InvalidOperationException("The calculated CPM offset exceeds the supported range.");
+        }
+
+        return (int)days;
+    }
+
+    private static long ToLongMinutes(decimal minutes)
+    {
+        if (minutes > long.MaxValue || minutes < long.MinValue)
+        {
+            throw new InvalidOperationException("The calculated CPM float exceeds the supported range.");
+        }
+
+        return (long)decimal.Round(minutes, 0, MidpointRounding.AwayFromZero);
+    }
+
+    public async Task<List<Activity>> TopologicalSortAsync(Guid projectId)
+    {
+        List<Activity> activities = await LoadActivities(projectId);
+        List<ActivityRelationship> relationships = await LoadRelationships(projectId, activities);
         return BuildTopologicalOrder(activities, relationships);
     }
 
@@ -245,13 +493,11 @@ public class CpmScheduler : ICpmScheduler
         IReadOnlyCollection<Activity> activities,
         IReadOnlyCollection<ActivityRelationship> relationships)
     {
-        var activityMap = activities.ToDictionary(x => x.Id);
-        var indegree = activities.ToDictionary(x => x.Id, _ => 0);
+        Dictionary<Guid, Activity> activityMap = activities.ToDictionary(x => x.Id);
+        Dictionary<Guid, int> indegree = activities.ToDictionary(x => x.Id, _ => 0);
 
-        var outgoing = relationships
-            .Where(x =>
-                activityMap.ContainsKey(x.PredecessorId) &&
-                activityMap.ContainsKey(x.SuccessorId))
+        Dictionary<Guid, List<ActivityRelationship>> outgoing = relationships
+            .Where(x => activityMap.ContainsKey(x.PredecessorId) && activityMap.ContainsKey(x.SuccessorId))
             .GroupBy(x => x.PredecessorId)
             .ToDictionary(
                 group => group.Key,
@@ -259,7 +505,7 @@ public class CpmScheduler : ICpmScheduler
                     .OrderBy(x => activityMap[x.SuccessorId].Code, StringComparer.Ordinal)
                     .ToList());
 
-        foreach (var relationship in relationships)
+        foreach (ActivityRelationship relationship in relationships)
         {
             if (indegree.ContainsKey(relationship.SuccessorId) &&
                 activityMap.ContainsKey(relationship.PredecessorId))
@@ -276,17 +522,21 @@ public class CpmScheduler : ICpmScheduler
         var ordered = new List<Activity>(activities.Count);
         while (queue.Count > 0)
         {
-            var current = queue.Dequeue();
+            Activity current = queue.Dequeue();
             ordered.Add(current);
 
-            if (!outgoing.TryGetValue(current.Id, out var successors))
+            if (!outgoing.TryGetValue(current.Id, out List<ActivityRelationship>? successors))
+            {
                 continue;
+            }
 
-            foreach (var relationship in successors)
+            foreach (ActivityRelationship relationship in successors)
             {
                 indegree[relationship.SuccessorId]--;
                 if (indegree[relationship.SuccessorId] == 0)
+                {
                     queue.Enqueue(activityMap[relationship.SuccessorId]);
+                }
             }
         }
 
@@ -299,355 +549,15 @@ public class CpmScheduler : ICpmScheduler
         return ordered;
     }
 
-    public async Task ForwardPassAsync(
-        Guid projectId)
-    {
-        var orderedActivities =
-            await TopologicalSortAsync(projectId);
+    public async Task ForwardPassAsync(Guid projectId) =>
+        _ = await ScheduleProjectAsync(projectId);
 
-        var relationships =
-            await LoadRelationships(projectId, orderedActivities);
+    public async Task BackwardPassAsync(Guid projectId) =>
+        _ = await ScheduleProjectAsync(projectId);
 
-        var activityMap =
-            orderedActivities.ToDictionary(x => x.Id);
+    public async Task CalculateFloatAsync(Guid projectId) =>
+        _ = await ScheduleProjectAsync(projectId);
 
-        var incoming =
-            relationships
-                .Where(x =>
-                    activityMap.ContainsKey(x.PredecessorId) &&
-                    activityMap.ContainsKey(x.SuccessorId))
-                .GroupBy(x => x.SuccessorId)
-                .ToDictionary(
-                    x => x.Key,
-                    x => x.ToList());
-
-        foreach (var activity in orderedActivities)
-        {
-            var duration =
-                Math.Max(0, activity.Duration);
-
-            if (!incoming.TryGetValue(
-                    activity.Id,
-                    out var predecessors))
-            {
-                activity.EarlyStart = 0;
-                activity.EarlyFinish = duration;
-
-                _activityRepository.Update(activity);
-                continue;
-            }
-
-            var earliestStart = 0;
-
-            foreach (var relationship in predecessors)
-            {
-                var predecessor =
-                    activityMap[relationship.PredecessorId];
-
-                var lag =
-                    relationship.Lag;
-
-                var type =
-                    NormalizeRelationshipType(
-                        relationship);
-
-                var candidateStart =
-                    type switch
-                    {
-                        // Successor Start >= Predecessor Finish + Lag
-                        "FS" =>
-                            predecessor.EarlyFinish + lag,
-
-                        // Successor Start >= Predecessor Start + Lag
-                        "SS" =>
-                            predecessor.EarlyStart + lag,
-
-                        // Successor Finish >= Predecessor Finish + Lag
-                        "FF" =>
-                            predecessor.EarlyFinish
-                            + lag
-                            - duration,
-
-                        // Successor Finish >= Predecessor Start + Lag
-                        "SF" =>
-                            predecessor.EarlyStart
-                            + lag
-                            - duration,
-
-                        _ => throw new InvalidOperationException(
-                            $"Unsupported relationship type '{relationship.Type}'.")
-                    };
-
-                earliestStart =
-                    Math.Max(
-                        earliestStart,
-                        candidateStart);
-            }
-
-            activity.EarlyStart =
-                Math.Max(0, earliestStart);
-
-            activity.EarlyFinish =
-                activity.EarlyStart + duration;
-
-            _activityRepository.Update(activity);
-        }
-
-        await _activityRepository
-            .SaveChangesAsync();
-    }
-
-    public async Task BackwardPassAsync(
-        Guid projectId)
-    {
-        var orderedActivities =
-            await TopologicalSortAsync(projectId);
-
-        var activities = orderedActivities;
-
-        var relationships =
-            await LoadRelationships(projectId, orderedActivities);
-
-        var activityMap =
-            activities.ToDictionary(x => x.Id);
-
-        var projectFinish =
-            activities.Any()
-                ? activities.Max(x => x.EarlyFinish)
-                : 0;
-
-        var outgoing =
-            relationships
-                .Where(x =>
-                    activityMap.ContainsKey(x.PredecessorId) &&
-                    activityMap.ContainsKey(x.SuccessorId))
-                .GroupBy(x => x.PredecessorId)
-                .ToDictionary(
-                    x => x.Key,
-                    x => x.ToList());
-
-        var reversedActivities =
-            orderedActivities
-                .AsEnumerable()
-                .Reverse()
-                .ToList();
-
-        foreach (var activity in reversedActivities)
-        {
-            var duration =
-                Math.Max(0, activity.Duration);
-
-            if (!outgoing.TryGetValue(
-                    activity.Id,
-                    out var successors))
-            {
-                activity.LateFinish =
-                    projectFinish;
-
-                activity.LateStart =
-                    activity.LateFinish - duration;
-
-                _activityRepository.Update(activity);
-                continue;
-            }
-
-            var latestFinish =
-                int.MaxValue;
-
-            foreach (var relationship in successors)
-            {
-                var successor =
-                    activityMap[relationship.SuccessorId];
-
-                var lag =
-                    relationship.Lag;
-
-                var type =
-                    NormalizeRelationshipType(
-                        relationship);
-
-                var candidateFinish =
-                    type switch
-                    {
-                        // Predecessor Finish <= Successor Start - Lag
-                        "FS" =>
-                            successor.LateStart - lag,
-
-                        // Predecessor Start <= Successor Start - Lag
-                        // LF = LS + Duration
-                        "SS" =>
-                            successor.LateStart
-                            - lag
-                            + duration,
-
-                        // Predecessor Finish <= Successor Finish - Lag
-                        "FF" =>
-                            successor.LateFinish - lag,
-
-                        // Predecessor Start <= Successor Finish - Lag
-                        // LF = LS + Duration
-                        "SF" =>
-                            successor.LateFinish
-                            - lag
-                            + duration,
-
-                        _ => throw new InvalidOperationException(
-                            $"Unsupported relationship type '{relationship.Type}'.")
-                    };
-
-                latestFinish =
-                    Math.Min(
-                        latestFinish,
-                        candidateFinish);
-            }
-
-            activity.LateFinish =
-                latestFinish == int.MaxValue
-                    ? projectFinish
-                    : latestFinish;
-
-            activity.LateStart =
-                activity.LateFinish - duration;
-
-            _activityRepository.Update(activity);
-        }
-
-        await _activityRepository
-            .SaveChangesAsync();
-    }
-
-    public async Task CalculateFloatAsync(
-        Guid projectId)
-    {
-        var activities =
-            await LoadActivities(projectId);
-
-        var relationships =
-            await LoadRelationships(projectId, activities);
-
-        var activityMap =
-            activities.ToDictionary(x => x.Id);
-
-        var outgoing =
-            relationships
-                .Where(x =>
-                    activityMap.ContainsKey(x.PredecessorId) &&
-                    activityMap.ContainsKey(x.SuccessorId))
-                .GroupBy(x => x.PredecessorId)
-                .ToDictionary(
-                    x => x.Key,
-                    x => x.ToList());
-
-        foreach (var activity in activities)
-        {
-            activity.TotalFloat =
-                activity.LateStart
-                - activity.EarlyStart;
-
-            if (!outgoing.TryGetValue(
-                    activity.Id,
-                    out var successors))
-            {
-                activity.FreeFloat =
-                    activity.TotalFloat;
-
-                activity.DrivingFloat =
-                    activity.TotalFloat;
-
-                _activityRepository.Update(activity);
-                continue;
-            }
-
-            var freeFloatCandidates =
-                new List<int>();
-
-            foreach (var relationship in successors)
-            {
-                var successor =
-                    activityMap[relationship.SuccessorId];
-
-                var lag =
-                    relationship.Lag;
-
-                var type =
-                    NormalizeRelationshipType(
-                        relationship);
-
-                var candidateFreeFloat =
-                    type switch
-                    {
-                        // Successor ES >= Predecessor EF + Lag
-                        "FS" =>
-                            successor.EarlyStart
-                            - activity.EarlyFinish
-                            - lag,
-
-                        // Successor ES >= Predecessor ES + Lag
-                        "SS" =>
-                            successor.EarlyStart
-                            - activity.EarlyStart
-                            - lag,
-
-                        // Successor EF >= Predecessor EF + Lag
-                        "FF" =>
-                            successor.EarlyFinish
-                            - activity.EarlyFinish
-                            - lag,
-
-                        // Successor EF >= Predecessor ES + Lag
-                        "SF" =>
-                            successor.EarlyFinish
-                            - activity.EarlyStart
-                            - lag,
-
-                        _ => throw new InvalidOperationException(
-                            $"Unsupported relationship type '{relationship.Type}'.")
-                    };
-
-                freeFloatCandidates.Add(
-                    candidateFreeFloat);
-            }
-
-            activity.FreeFloat =
-                freeFloatCandidates.Min();
-
-            /*
-             * Driving Float represents the tightest active
-             * successor relationship. A negative value therefore
-             * identifies a driving negative-float relationship.
-             */
-            activity.DrivingFloat =
-                freeFloatCandidates.Min();
-
-            _activityRepository.Update(activity);
-        }
-
-        await _activityRepository
-            .SaveChangesAsync();
-    }
-
-    public async Task DetectCriticalPathAsync(
-        Guid projectId)
-    {
-        var activities =
-            await LoadActivities(projectId);
-
-        foreach (var activity in activities)
-        {
-            /*
-             * Zero and negative total float are treated as critical.
-             *
-             * TF =  5  -> Non-critical
-             * TF =  0  -> Critical
-             * TF = -3  -> Critical / Negative Float
-             */
-            activity.IsCritical =
-                activity.TotalFloat <= 0;
-
-            _activityRepository.Update(activity);
-        }
-
-        await _activityRepository
-            .SaveChangesAsync();
-    }
+    public async Task DetectCriticalPathAsync(Guid projectId) =>
+        _ = await ScheduleProjectAsync(projectId);
 }
