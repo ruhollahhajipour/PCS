@@ -1,8 +1,10 @@
 using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using PCS.Application.Common.Interfaces;
 using PCS.Application.Planning.DTOs;
 using PCS.Application.Planning.Interfaces;
+using PCS.Domain.Entities;
 using PCS.Domain.Entities.Planning;
 using PCS.Infrastructure.Persistence;
 
@@ -13,10 +15,17 @@ public sealed class ProjectCalendarService : IProjectCalendarService
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly PCSDbContext _dbContext;
+    private readonly ICurrentTenant _currentTenant;
+    private readonly IAuditContext? _auditContext;
 
-    public ProjectCalendarService(PCSDbContext dbContext)
+    public ProjectCalendarService(
+        PCSDbContext dbContext,
+        ICurrentTenant currentTenant,
+        IAuditContext? auditContext = null)
     {
         _dbContext = dbContext;
+        _currentTenant = currentTenant;
+        _auditContext = auditContext;
     }
 
     public async Task<IReadOnlyList<ProjectCalendarDto>> GetAllAsync(
@@ -103,7 +112,6 @@ public sealed class ProjectCalendarService : IProjectCalendarService
             cancellationToken);
 
         var calendar = await _dbContext.ProjectCalendars
-            .Include(x => x.Days)
             .SingleOrDefaultAsync(
                 x => x.Id == calendarId && x.ProjectId == projectId,
                 cancellationToken);
@@ -143,19 +151,25 @@ public sealed class ProjectCalendarService : IProjectCalendarService
         calendar.IsDefault = request.IsDefault;
         ApplyLegacyWorkingWeek(calendar, request.Days);
 
-        // Preserve previous calendar definitions as audit history while
-        // filtered unique indexes allow their active replacements.
         DateTime now = DateTime.UtcNow;
-        foreach (var existingDay in calendar.Days)
-        {
-            existingDay.IsDeleted = true;
-            existingDay.DeletedAt = now;
-            existingDay.UpdatedAt = now;
-        }
+        int previousDayCount = await _dbContext.ProjectCalendarDays
+            .CountAsync(x => x.CalendarId == calendarId, cancellationToken);
 
-        // Soft-delete the previous definitions first so the filtered unique
-        // weekday/date indexes can accept the replacement rows.
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await _dbContext.ProjectCalendarDays
+            .Where(x => x.CalendarId == calendarId)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.IsDeleted, true)
+                    .SetProperty(x => x.DeletedAt, now)
+                    .SetProperty(x => x.UpdatedAt, now),
+                cancellationToken);
+
+        AddCalendarAuditLog(
+            calendarId,
+            "Replace",
+            previousDayCount,
+            request.Days.Count,
+            now);
 
         AddCalendarDays(calendar, request.Days);
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -174,7 +188,6 @@ public sealed class ProjectCalendarService : IProjectCalendarService
             cancellationToken);
 
         var calendar = await _dbContext.ProjectCalendars
-            .Include(x => x.Days)
             .SingleOrDefaultAsync(
                 x => x.Id == calendarId && x.ProjectId == projectId,
                 cancellationToken);
@@ -202,17 +215,23 @@ public sealed class ProjectCalendarService : IProjectCalendarService
         }
 
         DateTime now = DateTime.UtcNow;
+        int previousDayCount = await _dbContext.ProjectCalendarDays
+            .CountAsync(x => x.CalendarId == calendarId, cancellationToken);
+
+        await _dbContext.ProjectCalendarDays
+            .Where(x => x.CalendarId == calendarId)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.IsDeleted, true)
+                    .SetProperty(x => x.DeletedAt, now)
+                    .SetProperty(x => x.UpdatedAt, now),
+                cancellationToken);
+
         calendar.IsDeleted = true;
         calendar.DeletedAt = now;
         calendar.UpdatedAt = now;
 
-        foreach (var day in calendar.Days)
-        {
-            day.IsDeleted = true;
-            day.DeletedAt = now;
-            day.UpdatedAt = now;
-        }
-
+        AddCalendarAuditLog(calendarId, "Delete", previousDayCount, 0, now);
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
@@ -251,6 +270,40 @@ public sealed class ProjectCalendarService : IProjectCalendarService
 
         activity.CalendarId = calendarId;
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private void AddCalendarAuditLog(
+        Guid calendarId,
+        string action,
+        int previousDayCount,
+        int newDayCount,
+        DateTime occurredAt)
+    {
+        _dbContext.AuditLogs.Add(new AuditLog
+        {
+            Id = Guid.NewGuid(),
+            CreatedAt = occurredAt,
+            UserId = _currentTenant.UserId,
+            Username = string.IsNullOrWhiteSpace(_auditContext?.Username)
+                ? "system"
+                : _auditContext!.Username!,
+            CompanyId = _currentTenant.CompanyId,
+            Module = "Planning",
+            Entity = "ProjectCalendarDay",
+            EntityId = calendarId.ToString("D"),
+            Action = action,
+            OldValues = JsonSerializer.Serialize(new
+            {
+                activeDefinitions = previousDayCount
+            }),
+            NewValues = JsonSerializer.Serialize(new
+            {
+                activeDefinitions = newDayCount
+            }),
+            IpAddress = _auditContext?.IpAddress,
+            UserAgent = _auditContext?.UserAgent,
+            CorrelationId = _auditContext?.CorrelationId
+        });
     }
 
     private async Task EnsureProjectExistsAsync(
