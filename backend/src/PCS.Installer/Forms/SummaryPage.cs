@@ -257,7 +257,7 @@ public class SummaryPage : InstallerPageBase
                 Text = isUninstall
                     ? context.RemoveUserDataOnUninstall
                         ? "The application and all user data will be permanently deleted. Click Next to continue."
-                        : "The application will be removed. Database, backups, imports and exports will be preserved."
+                        : "The application will be removed. Database, backups (including upgrade recovery snapshots), imports and exports will be preserved."
                     : context.Mode == InstallationMode.Upgrade
                         ? "Ready to upgrade PCS. Click Next to begin."
                         : context.Mode == InstallationMode.Repair
