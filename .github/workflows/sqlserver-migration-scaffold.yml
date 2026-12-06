@@ -11,6 +11,7 @@ on:
       - "backend/src/PCS.Infrastructure.Migrations.SqlServer/**"
       - "backend/src/PCS.Infrastructure/Persistence/DatabaseProviderResolver.cs"
       - "backend/src/PCS.Infrastructure/Persistence/PCSDbContext.cs"
+      - "backend/src/PCS.Infrastructure/Persistence/Configurations/**"
       - "backend/src/PCS.Infrastructure/Migrations/**"
       - "backend/src/PCS.Domain/**"
       - "backend/src/PCS.API/PCS.API.csproj"
