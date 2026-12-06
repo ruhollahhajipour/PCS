@@ -587,6 +587,11 @@ public class MainInstallerForm : Form
 
 
         pages.Add(
+            new InstallationModePage(
+                installerContext));
+
+
+        pages.Add(
             new LicensePage(
                 installerContext));
 
@@ -814,7 +819,16 @@ public class MainInstallerForm : Form
         if (currentStep <
             pages.Count - 1)
         {
-            currentStep++;
+            if (currentStep == 1 &&
+                installerContext.Mode == InstallationMode.Uninstall)
+            {
+                // Uninstall requires no license, edition, database or deployment setup.
+                currentStep = pages.Count - 3;
+            }
+            else
+            {
+                currentStep++;
+            }
 
 
             ShowCurrentPage();
@@ -1044,7 +1058,15 @@ public class MainInstallerForm : Form
         }
 
 
-        currentStep--;
+        if (installerContext.Mode == InstallationMode.Uninstall &&
+            currentStep == pages.Count - 3)
+        {
+            currentStep = 1;
+        }
+        else
+        {
+            currentStep--;
+        }
 
 
         ShowCurrentPage();
