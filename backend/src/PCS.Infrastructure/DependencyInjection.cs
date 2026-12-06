@@ -8,6 +8,7 @@ using PCS.Application.Identity;
 using PCS.Application.Identity.Interfaces;
 using PCS.Application.Projects.Interfaces;
 using PCS.Application.Planning.Interfaces;
+using PCS.Application.Planning.Services;
 using PCS.Application.Licensing.Interfaces;
 
 using PCS.Infrastructure.Persistence;
@@ -75,6 +76,16 @@ public static class DependencyInjection
         services.AddScoped<
             IProjectCalendarService,
             ProjectCalendarService>();
+
+        services.AddScoped<
+            IProjectCalendarRepository,
+            ProjectCalendarRepository>();
+
+        services.AddScoped<CalendarAwareCpmEngine>();
+
+        services.AddScoped<
+            ICalendarAwareCpmService,
+            CalendarAwareCpmService>();
 
 
         // ==========================

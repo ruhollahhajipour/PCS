@@ -313,6 +313,25 @@ public sealed class TenantIsolationHttpTests
             $"/api/pms/{projectId}/calendars/{secondCalendar.Id}");
         Assert.Equal(HttpStatusCode.NoContent, deleteSecond.StatusCode);
 
+        var previewRequest = new CalendarCpmRequestDto
+        {
+            ProjectStartUtc = new DateTimeOffset(2026, 12, 7, 7, 0, 0, TimeSpan.Zero)
+        };
+        HttpResponseMessage preview = await alice.PostAsJsonAsync(
+            $"/api/pms/scheduling/{projectId}/calendar-aware/preview",
+            previewRequest);
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        var previewResult = await preview.Content.ReadFromJsonAsync<CalendarCpmResultDto>();
+        Assert.NotNull(previewResult);
+        Assert.Equal(1, previewResult.TotalActivities);
+        Assert.Equal(40m, previewResult.ProjectDurationWorkingHours);
+        Assert.Equal(calendar.Id, Assert.Single(previewResult.Activities).CalendarId);
+
+        HttpResponseMessage foreignPreview = await bob.PostAsJsonAsync(
+            $"/api/pms/scheduling/{projectId}/calendar-aware/preview",
+            previewRequest);
+        Assert.Equal(HttpStatusCode.NotFound, foreignPreview.StatusCode);
+
         HttpResponseMessage deleteDefault = await alice.DeleteAsync(
             $"/api/pms/{projectId}/calendars/{calendar.Id}");
         Assert.Equal(HttpStatusCode.Conflict, deleteDefault.StatusCode);
