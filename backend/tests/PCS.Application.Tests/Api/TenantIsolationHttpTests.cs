@@ -274,7 +274,7 @@ public sealed class TenantIsolationHttpTests
             }
             catch (Exception exception)
             {
-                Assert.Fail($"Direct calendar update failed: {exception}");
+                Assert.True(false, $"Direct calendar update failed: {exception}");
             }
         }
 
