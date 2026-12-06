@@ -302,6 +302,101 @@ public sealed class CalendarWorkingTimeCalculator
             $"Calendar '{calendar.Name}' exceeded the supported search horizon while calculating working time.");
     }
 
+    public IReadOnlyDictionary<DateTimeOffset, decimal> GetWorkingMinuteOffsets(
+        ProjectCalendar calendar,
+        DateTimeOffset anchor,
+        IEnumerable<DateTimeOffset> instants)
+    {
+        ArgumentNullException.ThrowIfNull(calendar);
+        ArgumentNullException.ThrowIfNull(instants);
+
+        DateTimeOffset anchorUtc = anchor.ToUniversalTime();
+        List<DateTimeOffset> targets = instants
+            .Select(instant => instant.ToUniversalTime())
+            .Distinct()
+            .OrderBy(instant => instant)
+            .ToList();
+
+        var result = new Dictionary<DateTimeOffset, decimal>(targets.Count);
+        List<DateTimeOffset> forwardTargets = targets
+            .Where(instant => instant >= anchorUtc)
+            .ToList();
+
+        foreach (DateTimeOffset target in targets.Where(instant => instant < anchorUtc))
+        {
+            result[target] = -GetWorkingMinutesBetween(calendar, target, anchorUtc);
+        }
+
+        if (forwardTargets.Count == 0)
+        {
+            return result;
+        }
+
+        TimeZoneInfo timeZone = GetTimeZone(calendar);
+        DateOnly firstDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(anchorUtc, timeZone).DateTime);
+        DateOnly lastDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(forwardTargets[^1], timeZone).DateTime);
+
+        var intervals = new List<WorkingInterval>();
+        DateOnly date = firstDate;
+        for (int dayOffset = 0; dayOffset < MaxSearchDays; dayOffset++)
+        {
+            intervals.AddRange(GetIntervals(calendar, date));
+            if (date >= lastDate)
+            {
+                break;
+            }
+
+            date = date.AddDays(1);
+        }
+
+        intervals.Sort((left, right) => left.Start.CompareTo(right.Start));
+
+        long accumulatedTicks = 0;
+        int intervalIndex = 0;
+
+        foreach (DateTimeOffset target in forwardTargets)
+        {
+            while (intervalIndex < intervals.Count &&
+                   intervals[intervalIndex].End <= target)
+            {
+                WorkingInterval completed = intervals[intervalIndex];
+                DateTimeOffset segmentStart = completed.Start < anchorUtc
+                    ? anchorUtc
+                    : completed.Start;
+
+                if (completed.End > segmentStart)
+                {
+                    accumulatedTicks += (completed.End - segmentStart).Ticks;
+                }
+
+                intervalIndex++;
+            }
+
+            long targetTicks = accumulatedTicks;
+            if (intervalIndex < intervals.Count)
+            {
+                WorkingInterval current = intervals[intervalIndex];
+                DateTimeOffset segmentStart = current.Start < anchorUtc
+                    ? anchorUtc
+                    : current.Start;
+                DateTimeOffset segmentEnd = target < current.End
+                    ? target
+                    : current.End;
+
+                if (segmentEnd > segmentStart)
+                {
+                    targetTicks += (segmentEnd - segmentStart).Ticks;
+                }
+            }
+
+            result[target] = targetTicks / (decimal)TimeSpan.TicksPerMinute;
+        }
+
+        return result;
+    }
+
     public decimal GetSignedWorkingMinutesBetween(
         ProjectCalendar calendar,
         DateTimeOffset start,
