@@ -45,6 +45,74 @@ public sealed class RefreshTokenServiceTests
     }
 
     [Fact]
+    public async Task Concurrent_rotation_of_the_same_token_issues_exactly_one_successor()
+    {
+        string databasePath = Path.Combine(
+            Path.GetTempPath(),
+            $"pcs-refresh-race-{Guid.NewGuid():N}.db");
+        string connectionString = $"Data Source={databasePath};Default Timeout=15;Pooling=False";
+        var options = new DbContextOptionsBuilder<PCSDbContext>()
+            .UseSqlite(connectionString)
+            .Options;
+        var clock = new MutableClock(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+        Guid userId = Guid.NewGuid();
+        Guid companyId = Guid.NewGuid();
+
+        try
+        {
+            string originalToken;
+            await using (var seedContext = new PCSDbContext(options))
+            {
+                await seedContext.Database.EnsureCreatedAsync();
+                seedContext.Users.Add(new User
+                {
+                    Id = userId,
+                    UserName = $"refresh-race-{Guid.NewGuid():N}",
+                    PasswordHash = "test-hash",
+                    IsActive = true
+                });
+                await seedContext.SaveChangesAsync();
+
+                var issuer = new RefreshTokenService(
+                    seedContext,
+                    options: new RefreshTokenOptions { LifetimeDays = 14, ReuseGraceSeconds = 10 },
+                    timeProvider: clock);
+                originalToken = (await issuer.IssueAsync(userId, companyId)).Token;
+            }
+
+            await using var contextA = new PCSDbContext(options);
+            await using var contextB = new PCSDbContext(options);
+            var serviceA = new RefreshTokenService(
+                contextA,
+                options: new RefreshTokenOptions { LifetimeDays = 14, ReuseGraceSeconds = 10 },
+                timeProvider: clock);
+            var serviceB = new RefreshTokenService(
+                contextB,
+                options: new RefreshTokenOptions { LifetimeDays = 14, ReuseGraceSeconds = 10 },
+                timeProvider: clock);
+
+            var rotations = await Task.WhenAll(
+                serviceA.RotateAsync(originalToken, null),
+                serviceB.RotateAsync(originalToken, null));
+
+            Assert.Single(rotations.Where(x => x is not null));
+
+            await using var verifyContext = new PCSDbContext(options);
+            Assert.Equal(2, await verifyContext.RefreshTokens.CountAsync());
+            Assert.Single(await verifyContext.RefreshTokens
+                .Where(x => x.RevokedAt == null)
+                .ToListAsync());
+        }
+        finally
+        {
+            if (File.Exists(databasePath))
+            {
+                File.Delete(databasePath);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Rotation_can_switch_company()
     {
         await using var fx = await Fixture.CreateAsync();
