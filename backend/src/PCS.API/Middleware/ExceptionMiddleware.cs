@@ -65,8 +65,8 @@ public sealed class ExceptionMiddleware
             context.Response.StatusCode = (int)status;
 
             if (context.RequestServices
-                .GetRequiredService<IHostEnvironment>()
-                .IsEnvironment("Testing"))
+                .GetService<IHostEnvironment>()?
+                .IsEnvironment("Testing") == true)
             {
                 string diagnostic = ex.ToString();
                 if (ex is DbUpdateConcurrencyException concurrency)
