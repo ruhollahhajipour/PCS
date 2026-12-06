@@ -78,6 +78,8 @@ public class CpmActivityDto
 
     public int FreeFloat { get; set; }
 
+    public int DrivingFloat { get; set; }
+
     /// <summary>Exact float values measured in the activity calendar's working minutes.</summary>
     public long TotalFloatWorkingMinutes { get; set; }
 
