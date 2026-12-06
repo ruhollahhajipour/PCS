@@ -5,6 +5,7 @@ on:
     branches:
       - "feature/project-planning-architecture"
       - "ai/**"
+      - "fix/**"
     paths:
       - "backend/src/PCS.Infrastructure.Migrations.SqlServer/PCS.Infrastructure.Migrations.SqlServer.csproj"
       - "backend/src/PCS.Infrastructure.Migrations.SqlServer/**"
