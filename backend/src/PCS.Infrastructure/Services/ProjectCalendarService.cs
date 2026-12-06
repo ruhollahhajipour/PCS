@@ -396,7 +396,6 @@ public sealed class ProjectCalendarService : IProjectCalendarService
             // adding the dependent prevents EF from treating a client-generated
             // GUID key as an existing row during navigation fix-up.
             _dbContext.ProjectCalendarDays.Add(entity);
-            calendar.Days.Add(entity);
         }
     }
 
