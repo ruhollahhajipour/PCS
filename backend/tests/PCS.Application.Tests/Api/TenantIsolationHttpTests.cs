@@ -9,6 +9,7 @@ using PCS.Infrastructure.Services;
 using PCS.Domain.Entities.Planning;
 using PCS.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 
 namespace PCS.Application.Tests.Api;
 
@@ -263,9 +264,22 @@ public sealed class TenantIsolationHttpTests
         var directOptions = new DbContextOptionsBuilder<PCSDbContext>()
             .UseSqlite(connectionString)
             .Options;
-        await using (var directDb = new PCSDbContext(
+        Guid aliceUserId;
+        await using (var lookupDb = new PCSDbContext(
             directOptions,
             new CalendarTestTenant(_factory.CompanyA)))
+        {
+            aliceUserId = await lookupDb.Users
+                .IgnoreQueryFilters()
+                .Where(x => x.UserName == "alice")
+                .Select(x => x.Id)
+                .SingleAsync();
+        }
+
+        await using (var directDb = new PCSDbContext(
+            directOptions,
+            new CalendarTestTenant(_factory.CompanyA, aliceUserId),
+            new CalendarTestAuditContext()))
         {
             var directService = new ProjectCalendarService(directDb);
             try
@@ -274,7 +288,7 @@ public sealed class TenantIsolationHttpTests
             }
             catch (Exception exception)
             {
-                Assert.True(false, $"Direct calendar update failed: {exception}");
+                Assert.True(false, $"Direct calendar update with HTTP audit context failed: {exception}");
             }
         }
 
@@ -340,12 +354,22 @@ public sealed class TenantIsolationHttpTests
         Assert.Equal(HttpStatusCode.Conflict, deleteDefault.StatusCode);
     }
 
-    private sealed class CalendarTestTenant(Guid companyId) : ICurrentTenant
+    private sealed class CalendarTestTenant(
+        Guid companyId,
+        Guid? userId = null) : ICurrentTenant
     {
-        public Guid? UserId => null;
+        public Guid? UserId => userId;
         public Guid? CompanyId => companyId;
         public bool IsPlatformAdmin => false;
         public bool IsGlobalScope => false;
+    }
+
+    private sealed class CalendarTestAuditContext : IAuditContext
+    {
+        public string? Username => "alice";
+        public string? IpAddress => "127.0.0.1";
+        public string? UserAgent => "PCS integration test";
+        public string? CorrelationId => Guid.NewGuid().ToString("N");
     }
 
     [Fact]
