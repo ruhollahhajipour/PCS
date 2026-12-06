@@ -129,6 +129,88 @@ public sealed class CalendarAwareCpmEngineTests
     }
 
     [Fact]
+    public void Schedule_AppliesPositiveWorkingDayLagOnProjectDefaultCalendar()
+    {
+        Guid projectId = Guid.NewGuid();
+        var calendar = CreateCalendar(projectId, "Default", isDefault: true);
+        var predecessor = CreateActivity(projectId, "A", duration: 1);
+        var successor = CreateActivity(projectId, "B", duration: 1);
+        var relationship = Link(predecessor, successor, "FS");
+        relationship.Lag = 1;
+
+        var result = new CalendarAwareCpmEngine().Schedule(
+            projectId,
+            Utc(2026, 12, 7, 8),
+            [predecessor, successor],
+            [relationship],
+            [calendar]);
+
+        var scheduledSuccessor = result.Activities.Single(x => x.ActivityId == successor.Id);
+        Assert.Equal(Utc(2026, 12, 9, 8), scheduledSuccessor.EarlyStartUtc);
+    }
+
+    [Fact]
+    public void Schedule_AppliesNegativeWorkingDayLeadOnProjectDefaultCalendar()
+    {
+        Guid projectId = Guid.NewGuid();
+        var calendar = CreateCalendar(projectId, "Default", isDefault: true);
+        var predecessor = CreateActivity(projectId, "A", duration: 1);
+        var successor = CreateActivity(projectId, "B", duration: 1);
+        var relationship = Link(predecessor, successor, "FS");
+        relationship.Lag = -1;
+
+        var result = new CalendarAwareCpmEngine().Schedule(
+            projectId,
+            Utc(2026, 12, 7, 8),
+            [predecessor, successor],
+            [relationship],
+            [calendar]);
+
+        var scheduledSuccessor = result.Activities.Single(x => x.ActivityId == successor.Id);
+        Assert.Equal(Utc(2026, 12, 7, 8), scheduledSuccessor.EarlyStartUtc);
+    }
+
+    [Fact]
+    public void Schedule_PreservesZeroDurationMilestoneAtProjectStart()
+    {
+        Guid projectId = Guid.NewGuid();
+        var calendar = CreateCalendar(projectId, "Default", isDefault: true);
+        var milestone = CreateActivity(projectId, "M-START", duration: 0);
+        milestone.IsMilestone = true;
+
+        var result = new CalendarAwareCpmEngine().Schedule(
+            projectId,
+            Utc(2026, 12, 7, 8),
+            [milestone],
+            [],
+            [calendar]);
+
+        var scheduled = Assert.Single(result.Activities);
+        Assert.Equal(Utc(2026, 12, 7, 8), scheduled.EarlyStartUtc);
+        Assert.Equal(Utc(2026, 12, 7, 8), scheduled.EarlyFinishUtc);
+        Assert.Equal(Utc(2026, 12, 7, 8), scheduled.LateStartUtc);
+        Assert.Equal(Utc(2026, 12, 7, 8), scheduled.LateFinishUtc);
+        Assert.True(scheduled.IsCritical);
+    }
+
+    [Fact]
+    public void Schedule_RejectsUnsupportedActivityConstraintInsteadOfIgnoringIt()
+    {
+        Guid projectId = Guid.NewGuid();
+        var calendar = CreateCalendar(projectId, "Default", isDefault: true);
+        var activity = CreateActivity(projectId, "A", duration: 1);
+        activity.ConstraintType = "MustFinishOn";
+
+        Assert.Throws<NotSupportedException>(() =>
+            new CalendarAwareCpmEngine().Schedule(
+                projectId,
+                Utc(2026, 12, 7, 8),
+                [activity],
+                [],
+                [calendar]));
+    }
+
+    [Fact]
     public void Schedule_RejectsActivityCalendarFromAnotherProject()
     {
         Guid projectId = Guid.NewGuid();
