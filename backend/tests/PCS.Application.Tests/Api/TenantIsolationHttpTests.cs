@@ -4,12 +4,9 @@ using PCS.Application.Identity.DTOs;
 using PCS.Application.Plants.DTOs;
 using PCS.Application.Projects.DTOs;
 using PCS.Application.Planning.DTOs;
-using PCS.Application.Common.Interfaces;
-using PCS.Infrastructure.Services;
 using PCS.Domain.Entities.Planning;
 using PCS.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.EntityFrameworkCore;
 
 namespace PCS.Application.Tests.Api;
 
@@ -259,48 +256,6 @@ public sealed class TenantIsolationHttpTests
             IsDefault = true,
             Days = days
         };
-        string connectionString = Environment.GetEnvironmentVariable(
-            "ConnectionStrings__DefaultConnection")!;
-        var directOptions = new DbContextOptionsBuilder<PCSDbContext>()
-            .UseSqlite(connectionString)
-            .Options;
-        Guid aliceUserId;
-        await using (var lookupDb = new PCSDbContext(
-            directOptions,
-            new CalendarTestTenant(_factory.CompanyA)))
-        {
-            aliceUserId = await lookupDb.Users
-                .IgnoreQueryFilters()
-                .Where(x => x.UserName == "alice")
-                .Select(x => x.Id)
-                .SingleAsync();
-        }
-
-        await using (var directDb = new PCSDbContext(
-            directOptions,
-            new CalendarTestTenant(_factory.CompanyA, aliceUserId),
-            new CalendarTestAuditContext()))
-        {
-            var directService = new ProjectCalendarService(directDb);
-            try
-            {
-                await directService.UpdateAsync(projectId, calendar.Id, updateRequest);
-            }
-            catch (DbUpdateConcurrencyException exception)
-            {
-                string entries = string.Join(
-                    ", ",
-                    exception.Entries.Select(entry =>
-                        $"{entry.Metadata.ClrType.Name}:{entry.State}"));
-                Assert.Fail(
-                    $"Direct calendar update concurrency failure. Entries: {entries}. Exception: {exception}");
-            }
-            catch (Exception exception)
-            {
-                Assert.Fail($"Direct calendar update with HTTP audit context failed: {exception}");
-            }
-        }
-
         HttpResponseMessage update = await alice.PutAsJsonAsync(
             $"/api/pms/{projectId}/calendars/{calendar.Id}",
             updateRequest);
@@ -361,24 +316,6 @@ public sealed class TenantIsolationHttpTests
         HttpResponseMessage deleteDefault = await alice.DeleteAsync(
             $"/api/pms/{projectId}/calendars/{calendar.Id}");
         Assert.Equal(HttpStatusCode.Conflict, deleteDefault.StatusCode);
-    }
-
-    private sealed class CalendarTestTenant(
-        Guid companyId,
-        Guid? userId = null) : ICurrentTenant
-    {
-        public Guid? UserId => userId;
-        public Guid? CompanyId => companyId;
-        public bool IsPlatformAdmin => false;
-        public bool IsGlobalScope => false;
-    }
-
-    private sealed class CalendarTestAuditContext : IAuditContext
-    {
-        public string? Username => "alice";
-        public string? IpAddress => "127.0.0.1";
-        public string? UserAgent => "PCS integration test";
-        public string? CorrelationId => Guid.NewGuid().ToString("N");
     }
 
     [Fact]
