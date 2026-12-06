@@ -28,6 +28,8 @@ public string WbsCode { get; set; }
 
 public Guid? WbsNodeId { get; set; }
 
+public Guid? CalendarId { get; set; }
+
 
 public string? WbsName { get; set; }
 
