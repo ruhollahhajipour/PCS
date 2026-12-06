@@ -75,12 +75,11 @@ public class ActivityConfiguration : IEntityTypeConfiguration<Activity>
             .HasForeignKey(x => x.WbsNodeId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // The composite foreign key prevents an activity from referencing
-        // a calendar owned by a different project.
+        // ProjectCalendarService validates project ownership before assigning
+        // CalendarId. The FK guarantees the referenced calendar exists.
         builder.HasOne(x => x.Calendar)
             .WithMany(x => x.Activities)
-            .HasForeignKey(x => new { x.ProjectId, x.CalendarId })
-            .HasPrincipalKey(x => new { x.ProjectId, x.Id })
+            .HasForeignKey(x => x.CalendarId)
             .OnDelete(DeleteBehavior.Restrict);
 
 
