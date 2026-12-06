@@ -39,6 +39,13 @@ public sealed class UpgradeBackupService
         }
 
         string installPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(context.InstallPath));
+        if (!Directory.Exists(installPath) ||
+            (File.GetAttributes(installPath) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException(
+                "The existing PCS installation directory is missing or is a symbolic link/junction.");
+        }
+
         DirectoryInfo? parent = Directory.GetParent(installPath);
         if (parent is null)
         {
