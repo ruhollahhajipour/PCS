@@ -259,7 +259,10 @@ public sealed class TenantIsolationHttpTests
         HttpResponseMessage update = await alice.PutAsJsonAsync(
             $"/api/pms/{projectId}/calendars/{calendar.Id}",
             updateRequest);
-        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        string updateBody = await update.Content.ReadAsStringAsync();
+        Assert.True(
+            update.StatusCode == HttpStatusCode.OK,
+            $"Calendar update failed with {(int)update.StatusCode}: {updateBody}");
 
         var secondRequest = new SaveProjectCalendarDto
         {
