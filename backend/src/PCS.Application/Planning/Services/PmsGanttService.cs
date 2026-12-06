@@ -6,25 +6,33 @@ namespace PCS.Application.Planning.Services;
 public class PmsGanttService : IPmsGanttService
 {
     private readonly IActivityRepository _repository;
+    private readonly ICpmScheduler _cpmScheduler;
 
     public PmsGanttService(
-        IActivityRepository repository)
+        IActivityRepository repository,
+        ICpmScheduler cpmScheduler)
     {
         _repository = repository;
+        _cpmScheduler = cpmScheduler;
     }
 
     public async Task<GanttProjectDto> GetGanttAsync(
         Guid projectId)
     {
+        CpmResultDto cpmResult = await _cpmScheduler.CalculateProjectAsync(projectId);
+        Dictionary<Guid, CpmActivityDto> cpmLookup = cpmResult.Activities
+            .ToDictionary(activity => activity.Id);
+
         var activities =
             await _repository
                 .GetProjectActivitiesAsync(projectId);
 
         var orderedActivities =
             activities
-                .OrderBy(x => x.EarlyStart)
-                .ThenBy(x => x.EarlyFinish)
-                .ThenBy(x => x.Code)
+                .OrderBy(x => cpmLookup.TryGetValue(x.Id, out CpmActivityDto? calculated)
+                    ? calculated.EarlyStartAt
+                    : null)
+                .ThenBy(x => x.Code, StringComparer.Ordinal)
                 .ToList();
 
         // ---------------------------------------------------------
@@ -45,16 +53,7 @@ public class PmsGanttService : IPmsGanttService
         // Real calendar dates are exposed separately through
         // PlannedStart / PlannedFinish / ActualStart / ActualFinish.
         // ---------------------------------------------------------
-        var duration =
-            orderedActivities.Any()
-                ? orderedActivities.Max(
-                    x => Math.Max(
-                        x.EarlyFinish,
-                        x.EarlyStart +
-                        Math.Max(
-                            0,
-                            x.Duration)))
-                : 0;
+        var duration = cpmResult.ProjectDuration;
 
         // ---------------------------------------------------------
         // DTO mapping
@@ -63,13 +62,8 @@ public class PmsGanttService : IPmsGanttService
             orderedActivities
                 .Select(x =>
                 {
-                    var finish =
-                        Math.Max(
-                            x.EarlyFinish,
-                            x.EarlyStart +
-                            Math.Max(
-                                0,
-                                x.Duration));
+                    CpmActivityDto calculated = cpmLookup[x.Id];
+                    var finish = calculated.EarlyFinish;
 
                     // -------------------------------------------------
                     // Predecessors
@@ -168,7 +162,7 @@ public class PmsGanttService : IPmsGanttService
                         Start =
                             Math.Max(
                                 0,
-                                x.EarlyStart),
+                                calculated.EarlyStart),
 
                         Finish =
                             finish,
@@ -238,32 +232,53 @@ public class PmsGanttService : IPmsGanttService
                         // CPM
                         // =============================================
                         EarlyStart =
-                            x.EarlyStart,
+                            calculated.EarlyStart,
 
                         EarlyFinish =
-                            x.EarlyFinish,
+                            calculated.EarlyFinish,
 
                         LateStart =
-                            x.LateStart,
+                            calculated.LateStart,
 
                         LateFinish =
-                            x.LateFinish,
+                            calculated.LateFinish,
+
+                        EarlyStartAt =
+                            calculated.EarlyStartAt,
+
+                        EarlyFinishAt =
+                            calculated.EarlyFinishAt,
+
+                        LateStartAt =
+                            calculated.LateStartAt,
+
+                        LateFinishAt =
+                            calculated.LateFinishAt,
 
                         TotalFloat =
-                            x.TotalFloat,
+                            calculated.TotalFloat,
 
                         FreeFloat =
-                            x.FreeFloat,
+                            calculated.FreeFloat,
 
                         DrivingFloat =
-                            x.DrivingFloat,
+                            calculated.DrivingFloat,
+
+                        TotalFloatWorkingMinutes =
+                            calculated.TotalFloatWorkingMinutes,
+
+                        FreeFloatWorkingMinutes =
+                            calculated.FreeFloatWorkingMinutes,
+
+                        DrivingFloatWorkingMinutes =
+                            calculated.DrivingFloatWorkingMinutes,
 
                         // Compatibility with current Gantt
                         Float =
                             x.TotalFloat,
 
                         IsCritical =
-                            x.IsCritical,
+                            calculated.IsCritical,
 
                         // =============================================
                         // Status
