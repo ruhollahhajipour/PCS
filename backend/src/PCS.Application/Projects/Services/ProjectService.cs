@@ -1,4 +1,5 @@
 using PCS.Application.Common.Interfaces;
+using PCS.Application.Planning.Services;
 using PCS.Application.Projects.DTOs;
 using PCS.Application.Projects.Interfaces;
 using PCS.Domain.Entities;
@@ -58,6 +59,7 @@ public class ProjectService : IProjectService
             project,
             request);
 
+        project.Calendars.Add(DefaultProjectCalendarFactory.Create(project));
 
         await _repository.AddAsync(project);
 
