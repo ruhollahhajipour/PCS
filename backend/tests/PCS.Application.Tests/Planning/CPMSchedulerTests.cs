@@ -1,5 +1,6 @@
 using PCS.Application.Planning.Interfaces;
 using PCS.Application.Planning.Services;
+using PCS.Domain.Entities;
 using PCS.Domain.Entities.Planning;
 
 namespace PCS.Application.Tests.Planning;
@@ -265,10 +266,37 @@ public sealed class CPMSchedulerTests
 
     private static CpmScheduler CreateScheduler(
         IReadOnlyList<Activity> activities,
-        IReadOnlyList<ActivityRelationship> relationships) =>
-        new(
+        IReadOnlyList<ActivityRelationship> relationships)
+    {
+        Guid projectId = activities.FirstOrDefault()?.ProjectId ?? Guid.NewGuid();
+        var project = new Project
+        {
+            Id = projectId,
+            StartDate = new DateOnly(2026, 12, 7)
+        };
+        ProjectCalendar defaultCalendar = DefaultProjectCalendarFactory.Create(project);
+        project.Calendars.Add(defaultCalendar);
+
+        return new CpmScheduler(
             new StubActivityRepository(activities),
-            new StubActivityRelationshipRepository(relationships));
+            new StubActivityRelationshipRepository(relationships),
+            new StubProjectCalendarRepository(defaultCalendar),
+            new CalendarWorkingTimeCalculator());
+    }
+
+    private sealed class StubProjectCalendarRepository : IProjectCalendarRepository
+    {
+        private readonly ProjectCalendar _calendar;
+
+        public StubProjectCalendarRepository(ProjectCalendar calendar) =>
+            _calendar = calendar;
+
+        public Task<List<ProjectCalendar>> GetProjectCalendarsAsync(Guid projectId) =>
+            Task.FromResult(
+                _calendar.ProjectId == projectId
+                    ? new List<ProjectCalendar> { _calendar }
+                    : new List<ProjectCalendar>());
+    }
 
     private sealed class StubActivityRepository : IActivityRepository
     {
