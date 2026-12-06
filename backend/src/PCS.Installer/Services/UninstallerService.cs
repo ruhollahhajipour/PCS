@@ -125,6 +125,13 @@ public class UninstallerService
 
     private static void ValidateInstallationRoot(InstallerContext context)
     {
+        if (string.IsNullOrWhiteSpace(context.InstallPath) ||
+            !Path.IsPathRooted(context.InstallPath))
+        {
+            throw new InvalidOperationException(
+                "The PCS installation path must be an absolute path.");
+        }
+
         if (!Directory.Exists(context.InstallPath))
         {
             throw new DirectoryNotFoundException(
