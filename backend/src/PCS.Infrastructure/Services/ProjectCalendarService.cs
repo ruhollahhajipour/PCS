@@ -103,6 +103,7 @@ public sealed class ProjectCalendarService : IProjectCalendarService
             cancellationToken);
 
         var calendar = await _dbContext.ProjectCalendars
+            .Include(x => x.Days)
             .SingleOrDefaultAsync(
                 x => x.Id == calendarId && x.ProjectId == projectId,
                 cancellationToken);
@@ -144,12 +145,17 @@ public sealed class ProjectCalendarService : IProjectCalendarService
 
         // Calendar day rows are configuration, not transactional history.
         // Physical replacement avoids collisions with the unique weekday/date index.
-        // ExecuteDelete avoids relationship fix-up reattaching removed
-        // required dependents as Modified entities during collection clearing.
-        // The delete and replacement inserts remain in one transaction.
-        await _dbContext.ProjectCalendarDays
-            .Where(x => x.CalendarId == calendarId)
-            .ExecuteDeleteAsync(cancellationToken);
+        DateTime now = DateTime.UtcNow;
+        foreach (var existingDay in calendar.Days)
+        {
+            existingDay.IsDeleted = true;
+            existingDay.DeletedAt = now;
+            existingDay.UpdatedAt = now;
+        }
+
+        // Soft-delete the previous definitions first so the filtered unique
+        // weekday/date indexes can accept the replacement rows.
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         AddCalendarDays(calendar, request.Days);
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -377,6 +383,7 @@ public sealed class ProjectCalendarService : IProjectCalendarService
             WorkingDaysPerWeek = calendar.WorkingDaysPerWeek,
             WorkingHoursPerDay = calendar.WorkingHoursPerDay,
             Days = calendar.Days
+                .Where(x => !x.IsDeleted)
                 .OrderBy(x => x.DayOfWeek ?? 7)
                 .ThenBy(x => x.ExceptionDate)
                 .Select(x => new ProjectCalendarDayDto
