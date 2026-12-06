@@ -24,7 +24,8 @@ public sealed class ProjectCalendarDayConfiguration
 
         builder.Property(x => x.IntervalsJson)
             .HasMaxLength(4000)
-            .IsRequired();
+            .IsRequired()
+            .HasDefaultValue("[]");
 
         builder.Property(x => x.Name)
             .HasMaxLength(200);
