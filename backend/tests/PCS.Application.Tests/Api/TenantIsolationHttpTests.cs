@@ -4,6 +4,8 @@ using PCS.Application.Identity.DTOs;
 using PCS.Application.Plants.DTOs;
 using PCS.Application.Projects.DTOs;
 using PCS.Application.Planning.DTOs;
+using PCS.Application.Common.Interfaces;
+using PCS.Infrastructure.Services;
 using PCS.Domain.Entities.Planning;
 using PCS.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
@@ -256,6 +258,26 @@ public sealed class TenantIsolationHttpTests
             IsDefault = true,
             Days = days
         };
+        string connectionString = Environment.GetEnvironmentVariable(
+            "ConnectionStrings__DefaultConnection")!;
+        var directOptions = new DbContextOptionsBuilder<PCSDbContext>()
+            .UseSqlite(connectionString)
+            .Options;
+        await using (var directDb = new PCSDbContext(
+            directOptions,
+            new CalendarTestTenant(_factory.CompanyA)))
+        {
+            var directService = new ProjectCalendarService(directDb);
+            try
+            {
+                await directService.UpdateAsync(projectId, calendar.Id, updateRequest);
+            }
+            catch (Exception exception)
+            {
+                Assert.Fail($"Direct calendar update failed: {exception}");
+            }
+        }
+
         HttpResponseMessage update = await alice.PutAsJsonAsync(
             $"/api/pms/{projectId}/calendars/{calendar.Id}",
             updateRequest);
@@ -316,6 +338,14 @@ public sealed class TenantIsolationHttpTests
         HttpResponseMessage deleteDefault = await alice.DeleteAsync(
             $"/api/pms/{projectId}/calendars/{calendar.Id}");
         Assert.Equal(HttpStatusCode.Conflict, deleteDefault.StatusCode);
+    }
+
+    private sealed class CalendarTestTenant(Guid companyId) : ICurrentTenant
+    {
+        public Guid? UserId => null;
+        public Guid? CompanyId => companyId;
+        public bool IsPlatformAdmin => false;
+        public bool IsGlobalScope => false;
     }
 
     [Fact]
