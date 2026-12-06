@@ -85,7 +85,7 @@ public class FinishPage
         {
             InstallationMode.Uninstall => context.RemoveUserDataOnUninstall
                 ? "PCS application files and the selected user data have been removed."
-                : "PCS application files have been removed. Database, backups, imports and exports were preserved.",
+                : "PCS application files have been removed. Database, backups (including upgrade recovery snapshots), imports and exports were preserved.",
             InstallationMode.Upgrade => "The new PCS version is installed. The pre-upgrade recovery snapshot has been retained.",
             InstallationMode.Repair => "The PCS application files have been repaired.",
             _ => "The installation process has completed successfully. You can now close this wizard and start using PCS."
