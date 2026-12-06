@@ -1,7 +1,4 @@
 using System.Net;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.EntityFrameworkCore;
 using PCS.Application.Common.Models;
 
 namespace PCS.API.Middleware;
@@ -63,41 +60,6 @@ public sealed class ExceptionMiddleware
             context.Response.Clear();
             context.Response.ContentType = "application/json";
             context.Response.StatusCode = (int)status;
-
-            if (context.RequestServices is { } services &&
-                services.GetService<IHostEnvironment>()?.IsEnvironment("Testing") == true &&
-                context.Request.Path.StartsWithSegments("/api/pms"))
-            {
-                string diagnostic = ex.ToString();
-                if (ex is DbUpdateConcurrencyException concurrency)
-                {
-                    string entries = string.Join(
-                        " | ",
-                        concurrency.Entries.Select(entry =>
-                        {
-                            string key = string.Join(
-                                ",",
-                                entry.Properties
-                                    .Where(property => property.Metadata.IsPrimaryKey())
-                                    .Select(property => $"{property.Metadata.Name}={property.CurrentValue}"));
-                            string concurrencyValues = string.Join(
-                                ",",
-                                entry.Properties
-                                    .Where(property => property.Metadata.IsConcurrencyToken)
-                                    .Select(property => $"{property.Metadata.Name}:original={property.OriginalValue},current={property.CurrentValue}"));
-                            return $"{entry.Metadata.ClrType.Name}:{entry.State}:key={key}:tokens={concurrencyValues}";
-                        }));
-                    diagnostic += $"{Environment.NewLine}Entries: {entries}";
-                }
-
-                await context.Response.WriteAsJsonAsync(new
-                {
-                    Success = false,
-                    Message = message,
-                    Diagnostic = diagnostic
-                });
-                return;
-            }
 
             await context.Response.WriteAsJsonAsync(
                 ApiResponse<object>.Fail(message));
