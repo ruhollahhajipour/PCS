@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -113,12 +114,34 @@ public sealed class RefreshTokenService : IRefreshTokenService
 
         var (token, next) = Create(current.UserId, current.FamilyId, effectiveCompany);
 
-        current.RevokedAt = now;
-        current.RevokedReason = RotatedReason;
-        current.ReplacedByTokenId = next.Id;
+        // Claim the current token with a conditional database update. Two
+        // concurrent refresh requests may both have read the token as active;
+        // only one is allowed to transition it from active to rotated.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        int claimed = await _dbContext.RefreshTokens
+            .Where(x =>
+                x.Id == current.Id &&
+                x.RevokedAt == null &&
+                x.ExpiresAt > now)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.RevokedAt, now)
+                    .SetProperty(x => x.RevokedReason, RotatedReason)
+                    .SetProperty(x => x.ReplacedByTokenId, next.Id),
+                cancellationToken);
+
+        if (claimed != 1)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return null;
+        }
 
         _dbContext.RefreshTokens.Add(next);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return new RefreshRotation(
             current.UserId,
