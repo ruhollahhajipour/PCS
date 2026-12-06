@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using PCS.Application.Common.Models;
 
 namespace PCS.API.Middleware;
@@ -60,6 +62,19 @@ public sealed class ExceptionMiddleware
             context.Response.Clear();
             context.Response.ContentType = "application/json";
             context.Response.StatusCode = (int)status;
+
+            if (context.RequestServices
+                .GetRequiredService<IHostEnvironment>()
+                .IsEnvironment("Testing"))
+            {
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    Success = false,
+                    Message = message,
+                    Diagnostic = ex.ToString()
+                });
+                return;
+            }
 
             await context.Response.WriteAsJsonAsync(
                 ApiResponse<object>.Fail(message));
