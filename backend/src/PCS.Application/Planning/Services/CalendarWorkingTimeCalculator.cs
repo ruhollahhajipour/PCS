@@ -106,7 +106,7 @@ public sealed class CalendarWorkingTimeCalculator
 
         if (hours == 0m)
         {
-            return NormalizeForward(start);
+            return start.ToUniversalTime();
         }
 
         DateTimeOffset cursor = NormalizeForward(start);
@@ -141,7 +141,7 @@ public sealed class CalendarWorkingTimeCalculator
 
         if (hours == 0m)
         {
-            return NormalizeBackward(finish);
+            return finish.ToUniversalTime();
         }
 
         DateTimeOffset cursor = NormalizeBackward(finish);
