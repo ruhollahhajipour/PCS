@@ -237,10 +237,12 @@ public class PCSDbContext : DbContext
 
         modelBuilder.Entity<UserRole>()
             .HasQueryFilter("PCS.Tenant", x =>
-                x.CompanyId == null ||
                 IsGlobalTenantScope ||
                 (CurrentCompanyId.HasValue &&
-                 x.CompanyId == CurrentCompanyId));
+                 x.CompanyId == CurrentCompanyId) ||
+                (x.CompanyId == null &&
+                 CurrentUserId.HasValue &&
+                 x.UserId == CurrentUserId));
 
         // Company memberships are tenant-scoped. When no company has been
         // selected yet (e.g. company selection after login), a user may only
