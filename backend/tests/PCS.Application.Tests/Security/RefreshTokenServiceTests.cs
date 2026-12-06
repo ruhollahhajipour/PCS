@@ -95,7 +95,7 @@ public sealed class RefreshTokenServiceTests
                 serviceA.RotateAsync(originalToken, null),
                 serviceB.RotateAsync(originalToken, null));
 
-            Assert.Single(rotations.Where(x => x is not null));
+            Assert.Single(rotations, x => x is not null);
 
             await using var verifyContext = new PCSDbContext(options);
             Assert.Equal(2, await verifyContext.RefreshTokens.CountAsync());
