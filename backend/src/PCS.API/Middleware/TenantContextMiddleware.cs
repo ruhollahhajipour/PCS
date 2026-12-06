@@ -47,24 +47,6 @@ public sealed class TenantContextMiddleware
             return;
         }
 
-        string? suppliedSecurityStamp = context.User.FindFirstValue("security_stamp");
-        if (string.IsNullOrWhiteSpace(suppliedSecurityStamp))
-        {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            return;
-        }
-
-        byte[] expectedStamp = Encoding.UTF8.GetBytes(
-            jwtService.CreateSecurityStamp(userId, currentPasswordHash));
-        byte[] actualStamp = Encoding.UTF8.GetBytes(suppliedSecurityStamp);
-
-        if (expectedStamp.Length != actualStamp.Length ||
-            !CryptographicOperations.FixedTimeEquals(expectedStamp, actualStamp))
-        {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            return;
-        }
-
         bool tokenClaimsPlatformAdmin =
             context.User.HasClaim("platform_admin", "true");
 
@@ -163,6 +145,65 @@ public sealed class TenantContextMiddleware
                     return;
                 }
             }
+        }
+
+        // Recompute the authorization state from the database for this user
+        // and selected company. This invalidates an otherwise valid JWT as soon
+        // as a role assignment, role, or permission is revoked or changed.
+        var activeAssignments = await dbContext.UserRoles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(x =>
+                x.UserId == userId &&
+                x.IsActive &&
+                x.Role.IsActive &&
+                (x.CompanyId == null ||
+                 (activeCompanyId.HasValue &&
+                  x.CompanyId == activeCompanyId.Value)))
+            .Select(x => new { x.RoleId, x.Role.Code })
+            .ToListAsync(context.RequestAborted);
+
+        Guid[] activeRoleIds = activeAssignments
+            .Select(x => x.RoleId)
+            .Distinct()
+            .ToArray();
+
+        string[] activeRoles = activeAssignments
+            .Select(x => x.Code)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        string[] activePermissions = await dbContext.RolePermissions
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(x =>
+                activeRoleIds.Contains(x.RoleId) &&
+                x.Permission.IsActive)
+            .Select(x => x.Permission.Code)
+            .Distinct()
+            .ToArrayAsync(context.RequestAborted);
+
+        string? suppliedSecurityStamp = context.User.FindFirstValue("security_stamp");
+        if (string.IsNullOrWhiteSpace(suppliedSecurityStamp))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
+        byte[] expectedStamp = Encoding.UTF8.GetBytes(
+            jwtService.CreateSecurityStamp(
+                userId,
+                currentPasswordHash,
+                activeCompanyId,
+                activeRoles,
+                activePermissions));
+        byte[] actualStamp = Encoding.UTF8.GetBytes(suppliedSecurityStamp);
+
+        if (expectedStamp.Length != actualStamp.Length ||
+            !CryptographicOperations.FixedTimeEquals(expectedStamp, actualStamp))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
         }
 
         context.Items["PCS.UserId"] = userId;

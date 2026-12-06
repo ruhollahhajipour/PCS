@@ -36,6 +36,7 @@ public sealed class SecuritySeedTests
         var permission = await context.Set<Permission>()
             .SingleAsync(x => x.Code == "PMS_PROJECT_EDIT");
         var userRole = await context.Set<UserRole>()
+            .IgnoreQueryFilters()
             .SingleAsync(x => x.UserId == admin.Id && x.RoleId == superAdminRole.Id);
         var rolePermission = await context.Set<RolePermission>()
             .SingleAsync(x => x.RoleId == superAdminRole.Id && x.PermissionId == permission.Id);
@@ -58,6 +59,7 @@ public sealed class SecuritySeedTests
         var persistedPermission = await context.Set<Permission>()
             .SingleAsync(x => x.Id == permission.Id);
         var persistedUserRole = await context.Set<UserRole>()
+            .IgnoreQueryFilters()
             .SingleAsync(x => x.UserId == admin.Id && x.RoleId == superAdminRole.Id);
 
         Assert.False(persistedAdmin.IsActive);

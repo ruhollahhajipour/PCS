@@ -385,7 +385,12 @@ public sealed class AuthService : IAuthService
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        string securityStamp = _jwtService.CreateSecurityStamp(user.Id, user.PasswordHash);
+        string securityStamp = _jwtService.CreateSecurityStamp(
+            user.Id,
+            user.PasswordHash,
+            companyId,
+            roles,
+            permissions);
 
         string token = _jwtService.GenerateToken(
             user.Id,

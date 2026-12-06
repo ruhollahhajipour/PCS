@@ -1,6 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text;
 
 using Microsoft.Extensions.Configuration;
@@ -51,7 +52,15 @@ public sealed class JwtService : IJwtService
     }
 
 
-    public string CreateSecurityStamp(Guid userId, string passwordHash)
+    public string CreateSecurityStamp(Guid userId, string passwordHash) =>
+        CreateSecurityStamp(userId, passwordHash, null, [], []);
+
+    public string CreateSecurityStamp(
+        Guid userId,
+        string passwordHash,
+        Guid? companyId,
+        IEnumerable<string> roles,
+        IEnumerable<string> permissions)
     {
         if (userId == Guid.Empty)
         {
@@ -59,10 +68,32 @@ public sealed class JwtService : IJwtService
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+        ArgumentNullException.ThrowIfNull(roles);
+        ArgumentNullException.ThrowIfNull(permissions);
+
+        string[] normalizedRoles = roles
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        string[] normalizedPermissions = permissions
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = SecurityStampDomain,
+            UserId = userId,
+            PasswordHash = passwordHash,
+            CompanyId = companyId,
+            Roles = normalizedRoles,
+            Permissions = normalizedPermissions
+        });
 
         byte[] key = Encoding.UTF8.GetBytes(_settings.Secret);
-        byte[] payload = Encoding.UTF8.GetBytes($"{SecurityStampDomain}{userId:D}:{passwordHash}");
-
         using var hmac = new HMACSHA256(key);
         return Convert.ToHexString(hmac.ComputeHash(payload));
     }
