@@ -859,6 +859,13 @@ namespace PCS.Infrastructure.Migrations.SqlServer.Migrations
                     b.Property<bool>("ThursdayWorking")
                         .HasColumnType("bit");
 
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasDefaultValue("UTC");
+
                     b.Property<bool>("TuesdayWorking")
                         .HasColumnType("bit");
 
@@ -892,6 +899,74 @@ namespace PCS.Infrastructure.Migrations.SqlServer.Migrations
                         .IsUnique();
 
                     b.ToTable("ProjectCalendars", (string)null);
+                });
+
+            modelBuilder.Entity("PCS.Domain.Entities.Planning.ProjectCalendarDay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CalendarId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("DayOfWeek")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateOnly?>("ExceptionDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("IntervalsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)")
+                        .HasDefaultValue("[]");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsWorkingDay")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CalendarId", "DayOfWeek")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0 AND [DayOfWeek] IS NOT NULL");
+
+                    b.HasIndex("CalendarId", "ExceptionDate")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0 AND [ExceptionDate] IS NOT NULL");
+
+                    b.ToTable("ProjectCalendarDays", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectCalendarDays_DayOfWeek", "(DayOfWeek IS NULL OR (DayOfWeek >= 0 AND DayOfWeek <= 6))");
+
+                            t.HasCheckConstraint("CK_ProjectCalendarDays_WeekdayOrDate", "((DayOfWeek IS NOT NULL AND ExceptionDate IS NULL) OR (DayOfWeek IS NULL AND ExceptionDate IS NOT NULL))");
+                        });
                 });
 
             modelBuilder.Entity("PCS.Domain.Entities.Planning.WbsNode", b =>
@@ -1816,8 +1891,9 @@ namespace PCS.Infrastructure.Migrations.SqlServer.Migrations
             modelBuilder.Entity("PCS.Domain.Entities.Planning.Activity", b =>
                 {
                     b.HasOne("PCS.Domain.Entities.Planning.ProjectCalendar", "Calendar")
-                        .WithMany()
-                        .HasForeignKey("CalendarId");
+                        .WithMany("Activities")
+                        .HasForeignKey("CalendarId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("PCS.Domain.Entities.Project", "Project")
                         .WithMany("Activities")
@@ -1899,6 +1975,17 @@ namespace PCS.Infrastructure.Migrations.SqlServer.Migrations
                         .IsRequired();
 
                     b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("PCS.Domain.Entities.Planning.ProjectCalendarDay", b =>
+                {
+                    b.HasOne("PCS.Domain.Entities.Planning.ProjectCalendar", "Calendar")
+                        .WithMany("Days")
+                        .HasForeignKey("CalendarId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Calendar");
                 });
 
             modelBuilder.Entity("PCS.Domain.Entities.Planning.WbsNode", b =>
@@ -2095,6 +2182,13 @@ namespace PCS.Infrastructure.Migrations.SqlServer.Migrations
             modelBuilder.Entity("PCS.Domain.Entities.Planning.ProjectBaseline", b =>
                 {
                     b.Navigation("Activities");
+                });
+
+            modelBuilder.Entity("PCS.Domain.Entities.Planning.ProjectCalendar", b =>
+                {
+                    b.Navigation("Activities");
+
+                    b.Navigation("Days");
                 });
 
             modelBuilder.Entity("PCS.Domain.Entities.Planning.WbsNode", b =>
