@@ -149,4 +149,37 @@ public sealed class UninstallerServiceTests
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    [Fact]
+    public void Uninstall_WhenSelectedFolderIsNotVerifiedAsPcs_PreservesAllFiles()
+    {
+        string installPath = Path.Combine(
+            Path.GetTempPath(),
+            "PCS-Installer-Uninstall-Tests",
+            Guid.NewGuid().ToString("N"));
+        string databaseDirectory = Path.Combine(installPath, "Database");
+        Directory.CreateDirectory(databaseDirectory);
+        string databaseFile = Path.Combine(databaseDirectory, "PCS.db");
+        File.WriteAllText(databaseFile, "keep-this-data");
+
+        var context = new InstallerContext
+        {
+            InstallPath = installPath,
+            RemoveUserDataOnUninstall = true
+        };
+
+        try
+        {
+            Assert.Throws<InvalidOperationException>(
+                () => new UninstallerService().Uninstall(context, removeUserData: true));
+
+            Assert.True(File.Exists(databaseFile));
+            Assert.Equal("keep-this-data", File.ReadAllText(databaseFile));
+        }
+        finally
+        {
+            DeleteTestDirectory(installPath);
+        }
+    }
+
 }
