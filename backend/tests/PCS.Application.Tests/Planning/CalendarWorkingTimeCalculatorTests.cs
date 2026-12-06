@@ -89,6 +89,48 @@ public sealed class CalendarWorkingTimeCalculatorTests
     }
 
     [Fact]
+    public void WorkingHoursBetween_UsesCalendarTimeZoneAcrossSpringDstTransition()
+    {
+        var calendar = CreateCalendar();
+        calendar.TimeZoneId = "Europe/Berlin";
+        calendar.Days.Add(new ProjectCalendarDay
+        {
+            Id = Guid.NewGuid(),
+            ExceptionDate = new DateOnly(2026, 3, 29),
+            IsWorkingDay = true,
+            IntervalsJson = JsonSerializer.Serialize(new[] { new Interval(1m, 4m, 0) })
+        });
+        var calculator = new CalendarWorkingTimeCalculator(calendar);
+
+        decimal hours = calculator.WorkingHoursBetween(
+            new DateTimeOffset(2026, 3, 29, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 3, 29, 2, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal(2m, hours);
+    }
+
+    [Fact]
+    public void WorkingHoursBetween_UsesDeterministicOffsetsAcrossFallDstTransition()
+    {
+        var calendar = CreateCalendar();
+        calendar.TimeZoneId = "Europe/Berlin";
+        calendar.Days.Add(new ProjectCalendarDay
+        {
+            Id = Guid.NewGuid(),
+            ExceptionDate = new DateOnly(2026, 10, 25),
+            IsWorkingDay = true,
+            IntervalsJson = JsonSerializer.Serialize(new[] { new Interval(2m, 3m, 0) })
+        });
+        var calculator = new CalendarWorkingTimeCalculator(calendar);
+
+        decimal hours = calculator.WorkingHoursBetween(
+            new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 10, 25, 2, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal(2m, hours);
+    }
+
+    [Fact]
     public void Constructor_RejectsMissingRecurringWeekdayDefinitions()
     {
         var calendar = CreateCalendar();
