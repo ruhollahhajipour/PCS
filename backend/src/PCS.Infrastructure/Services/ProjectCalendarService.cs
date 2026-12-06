@@ -152,11 +152,15 @@ public sealed class ProjectCalendarService : IProjectCalendarService
         ApplyLegacyWorkingWeek(calendar, request.Days);
 
         DateTime now = DateTime.UtcNow;
+        // The parent calendar was already loaded through the tenant-scoped
+        // ProjectCalendars query. Scope the child bulk update by that validated ID.
         int previousDayCount = await _dbContext.ProjectCalendarDays
-            .CountAsync(x => x.CalendarId == calendarId, cancellationToken);
+            .IgnoreQueryFilters()
+            .CountAsync(x => x.CalendarId == calendarId && !x.IsDeleted, cancellationToken);
 
         await _dbContext.ProjectCalendarDays
-            .Where(x => x.CalendarId == calendarId)
+            .IgnoreQueryFilters()
+            .Where(x => x.CalendarId == calendarId && !x.IsDeleted)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(x => x.IsDeleted, true)
@@ -215,11 +219,15 @@ public sealed class ProjectCalendarService : IProjectCalendarService
         }
 
         DateTime now = DateTime.UtcNow;
+        // The parent calendar was already loaded through the tenant-scoped
+        // ProjectCalendars query. Scope the child bulk update by that validated ID.
         int previousDayCount = await _dbContext.ProjectCalendarDays
-            .CountAsync(x => x.CalendarId == calendarId, cancellationToken);
+            .IgnoreQueryFilters()
+            .CountAsync(x => x.CalendarId == calendarId && !x.IsDeleted, cancellationToken);
 
         await _dbContext.ProjectCalendarDays
-            .Where(x => x.CalendarId == calendarId)
+            .IgnoreQueryFilters()
+            .Where(x => x.CalendarId == calendarId && !x.IsDeleted)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(x => x.IsDeleted, true)
