@@ -72,7 +72,7 @@ public sealed class CalendarWorkingTimeCalculator
                     return interval.End;
                 }
 
-                if (utcInstant > interval.Start)
+                if (utcInstant >= interval.Start)
                 {
                     return utcInstant;
                 }
