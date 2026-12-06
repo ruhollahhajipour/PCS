@@ -168,6 +168,8 @@ public sealed class ProjectCalendarService : IProjectCalendarService
                     .SetProperty(x => x.UpdatedAt, now),
                 cancellationToken);
 
+        DetachBulkUpdatedCalendarDays(calendarId, now);
+
         AddCalendarAuditLog(
             calendarId,
             "Replace",
@@ -235,6 +237,8 @@ public sealed class ProjectCalendarService : IProjectCalendarService
                     .SetProperty(x => x.UpdatedAt, now),
                 cancellationToken);
 
+        DetachBulkUpdatedCalendarDays(calendarId, now);
+
         calendar.IsDeleted = true;
         calendar.DeletedAt = now;
         calendar.UpdatedAt = now;
@@ -278,6 +282,29 @@ public sealed class ProjectCalendarService : IProjectCalendarService
 
         activity.CalendarId = calendarId;
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private void DetachBulkUpdatedCalendarDays(Guid calendarId, DateTime updatedAt)
+    {
+        // ExecuteUpdate bypasses EF's change tracker. If calendar days were
+        // already tracked by relationship fix-up, their stale state would make
+        // SaveChanges issue a second update against the old IsDeleted value.
+        // The set-based update is authoritative; synchronize and detach those
+        // rows while retaining newly Added replacement rows.
+        var existingEntries = _dbContext.ChangeTracker
+            .Entries<ProjectCalendarDay>()
+            .Where(entry =>
+                entry.Entity.CalendarId == calendarId &&
+                entry.State != EntityState.Added)
+            .ToList();
+
+        foreach (var entry in existingEntries)
+        {
+            entry.Entity.IsDeleted = true;
+            entry.Entity.DeletedAt = updatedAt;
+            entry.Entity.UpdatedAt = updatedAt;
+            entry.State = EntityState.Detached;
+        }
     }
 
     private void AddCalendarAuditLog(
