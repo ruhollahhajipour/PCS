@@ -138,6 +138,12 @@ public class UninstallerService
                 $"The selected PCS installation directory was not found: {context.InstallPath}");
         }
 
+        if ((File.GetAttributes(context.InstallPath) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException(
+                "The PCS installation directory cannot be a symbolic link or junction.");
+        }
+
         string configFile = Path.Combine(context.ConfigPath, "pcs.config.json");
         if (!File.Exists(configFile))
         {
