@@ -65,8 +65,9 @@ public sealed class ExceptionMiddleware
             context.Response.StatusCode = (int)status;
 
             if (context.RequestServices
-                .GetService<IHostEnvironment>()?
-                .IsEnvironment("Testing") == true)
+                    .GetService<IHostEnvironment>()?
+                    .IsEnvironment("Testing") == true &&
+                context.Request.Path.StartsWithSegments("/api/pms"))
             {
                 string diagnostic = ex.ToString();
                 if (ex is DbUpdateConcurrencyException concurrency)
