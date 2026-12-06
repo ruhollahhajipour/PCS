@@ -430,6 +430,7 @@ public sealed class CpmScheduler : ICpmScheduler
                 LateFinishAt = lateFinish,
                 TotalFloat = totalFloatDays,
                 FreeFloat = freeFloatDays,
+                DrivingFloat = drivingFloatDays,
                 TotalFloatWorkingMinutes = totalFloatMinutes,
                 FreeFloatWorkingMinutes = freeFloatMinutes,
                 DrivingFloatWorkingMinutes = drivingFloatMinutes,
