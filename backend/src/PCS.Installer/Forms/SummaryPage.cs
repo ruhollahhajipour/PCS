@@ -25,11 +25,17 @@ public class SummaryPage : InstallerPageBase
     {
         this.context = context;
 
-        PageTitle =
-            "Installation Summary";
+        PageTitle = context.Mode == InstallationMode.Uninstall
+            ? "Uninstall Summary"
+            : context.Mode == InstallationMode.Upgrade
+                ? "Upgrade Summary"
+                : context.Mode == InstallationMode.Repair
+                    ? "Repair Summary"
+                    : "Installation Summary";
 
-        PageDescription =
-            "Review your PCS configuration before starting the installation.";
+        PageDescription = context.Mode == InstallationMode.Uninstall
+            ? "Review what will be removed and what will be preserved."
+            : "Review your PCS configuration before starting the operation.";
 
         BuildContent();
     }
@@ -46,8 +52,9 @@ public class SummaryPage : InstallerPageBase
         Label introLabel =
             new Label
             {
-                Text =
-                    "Everything is ready. Please review the configuration below.",
+                Text = context.Mode == InstallationMode.Uninstall
+                    ? "Review the uninstall scope before continuing."
+                    : "Everything is ready. Please review the configuration below.",
 
                 Location =
                     new Point(
@@ -180,6 +187,13 @@ public class SummaryPage : InstallerPageBase
             out authenticationValue);
 
 
+        bool isUninstall = context.Mode == InstallationMode.Uninstall;
+        editionCard.Visible = !isUninstall;
+        installationCard.Visible = !isUninstall;
+        locationCard.Visible = !isUninstall;
+        databaseCard.Visible = !isUninstall;
+
+
         // =========================================================
         // READY MESSAGE
         // =========================================================
@@ -240,8 +254,15 @@ public class SummaryPage : InstallerPageBase
         Label readyLabel =
             new Label
             {
-                Text =
-                    "Ready to install PCS. Click Next to begin.",
+                Text = isUninstall
+                    ? context.RemoveUserDataOnUninstall
+                        ? "The application and all user data will be permanently deleted. Click Next to continue."
+                        : "The application will be removed. Database, backups, imports and exports will be preserved."
+                    : context.Mode == InstallationMode.Upgrade
+                        ? "Ready to upgrade PCS. Click Next to begin."
+                        : context.Mode == InstallationMode.Repair
+                            ? "Ready to repair PCS. Click Next to begin."
+                            : "Ready to install PCS. Click Next to begin.",
 
                 Location =
                     new Point(
