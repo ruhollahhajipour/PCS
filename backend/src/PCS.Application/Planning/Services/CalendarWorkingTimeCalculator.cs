@@ -289,7 +289,13 @@ public sealed class CalendarWorkingTimeCalculator
         }
 
         var intervals = System.Text.Json.JsonSerializer.Deserialize<List<CalendarInterval>>(
-            definition.IntervalsJson) ?? [];
+            definition.IntervalsJson,
+            new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            }) ?? [];
+
+        ValidateIntervals(intervals, date);
 
         return intervals
             .Select(interval =>
@@ -303,6 +309,55 @@ public sealed class CalendarWorkingTimeCalculator
             .Where(x => x.EndUtc > x.StartUtc)
             .OrderBy(x => x.StartUtc)
             .ToList();
+    }
+
+    private void ValidateIntervals(
+        IReadOnlyList<CalendarInterval> intervals,
+        DateOnly date)
+    {
+        if (intervals.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"Working calendar date '{date:yyyy-MM-dd}' has no intervals.");
+        }
+
+        var ordered = intervals.OrderBy(x => x.StartHour).ToList();
+        for (int index = 0; index < ordered.Count; index++)
+        {
+            var interval = ordered[index];
+            decimal end = interval.EndHour + interval.EndDayOffset * 24m;
+            decimal duration = end - interval.StartHour;
+
+            if (interval.StartHour < 0m ||
+                interval.StartHour >= 24m ||
+                interval.EndHour < 0m ||
+                interval.EndHour >= 24m ||
+                interval.EndDayOffset is < 0 or > 1 ||
+                duration <= 0m ||
+                duration > 24m ||
+                (interval.EndDayOffset == 0 && interval.EndHour <= interval.StartHour))
+            {
+                throw new InvalidOperationException(
+                    $"Calendar '{_calendar.Name}' contains an invalid interval on '{date:yyyy-MM-dd}'.");
+            }
+
+            if (index > 0)
+            {
+                var previous = ordered[index - 1];
+                if (previous.EndDayOffset == 1 ||
+                    interval.StartHour < previous.EndHour)
+                {
+                    throw new InvalidOperationException(
+                        $"Calendar '{_calendar.Name}' contains overlapping intervals on '{date:yyyy-MM-dd}'.");
+                }
+            }
+
+            if (interval.EndDayOffset == 1 && ordered.Count != 1)
+            {
+                throw new InvalidOperationException(
+                    $"An overnight interval must be the only interval on '{date:yyyy-MM-dd}'.");
+            }
+        }
     }
 
     private DateOnly LocalDate(DateTimeOffset instant) =>
