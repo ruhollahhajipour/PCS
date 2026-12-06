@@ -76,6 +76,10 @@ public static class DependencyInjection
             IProjectCalendarService,
             ProjectCalendarService>();
 
+        services.AddScoped<
+            IProjectCalendarRepository,
+            ProjectCalendarRepository>();
+
 
         // ==========================
         // Persistence
