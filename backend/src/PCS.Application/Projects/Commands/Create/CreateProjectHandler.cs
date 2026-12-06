@@ -1,4 +1,5 @@
 using PCS.Application.Common.Interfaces;
+using PCS.Application.Planning.Services;
 using PCS.Domain.Entities;
 
 namespace PCS.Application.Projects.Commands.Create;
@@ -71,6 +72,8 @@ public sealed class CreateProjectHandler
             IsActive = request.IsActive
         };
 
+
+        project.Calendars.Add(DefaultProjectCalendarFactory.Create(project));
 
         await _repository.AddAsync(project);
 
