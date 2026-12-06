@@ -16,6 +16,8 @@ public class InstallationModePage : InstallerPageBase
     private RadioButton repairRadio = null!;
     private RadioButton upgradeRadio = null!;
     private RadioButton uninstallRadio = null!;
+    private CheckBox removeUserDataCheckBox = null!;
+    private Label uninstallWarningLabel = null!;
 
 
 
@@ -48,7 +50,7 @@ public class InstallationModePage : InstallerPageBase
                 new Point(50,50),
 
             Size =
-                new Size(650,350)
+                new Size(650,410)
         };
 
 
@@ -111,6 +113,32 @@ public class InstallationModePage : InstallerPageBase
         card.Controls.Add(uninstallRadio);
 
 
+        removeUserDataCheckBox = new CheckBox
+        {
+            Text = "Also permanently delete the PCS database, backups, imports and exports",
+            Location = new Point(35, 310),
+            Size = new Size(570, 28),
+            AutoSize = false,
+            Checked = context.RemoveUserDataOnUninstall,
+            Visible = context.Mode == InstallationMode.Uninstall
+        };
+        removeUserDataCheckBox.CheckedChanged += (_, _) =>
+        {
+            context.RemoveUserDataOnUninstall = removeUserDataCheckBox.Checked;
+        };
+
+        uninstallWarningLabel = new Label
+        {
+            Text = "This deletion is permanent and cannot be undone. Leave unchecked to preserve all user data.",
+            Location = new Point(35, 342),
+            Size = new Size(570, 42),
+            AutoSize = false,
+            ForeColor = Colors.TextSecondary,
+            Visible = context.Mode == InstallationMode.Uninstall
+        };
+
+        card.Controls.Add(removeUserDataCheckBox);
+        card.Controls.Add(uninstallWarningLabel);
 
         Controls.Add(card);
     }
@@ -141,9 +169,17 @@ public class InstallationModePage : InstallerPageBase
         radio.CheckedChanged +=
             (s,e)=>
             {
-                if(radio.Checked)
+                if (radio.Checked)
                 {
                     context.Mode = mode;
+                    bool isUninstall = mode == InstallationMode.Uninstall;
+                    removeUserDataCheckBox.Visible = isUninstall;
+                    uninstallWarningLabel.Visible = isUninstall;
+                    if (!isUninstall)
+                    {
+                        context.RemoveUserDataOnUninstall = false;
+                        removeUserDataCheckBox.Checked = false;
+                    }
                 }
             };
 

@@ -1,5 +1,6 @@
 ﻿using PCS.Installer.Models;
 using PCS.Installer.Services.Pipeline;
+using PCS.Installer.Services.Release;
 
 namespace PCS.Installer.Services;
 
@@ -10,6 +11,8 @@ public class InstallerService
     private readonly InstallationPipeline installPipeline;
 
     private readonly UninstallerService uninstaller;
+
+    private readonly UpgradeBackupService upgradeBackupService;
 
 
 
@@ -34,9 +37,9 @@ public class InstallerService
          *      ↓
          * Directory
          *      ↓
-         * Database
-         *      ↓
          * API Deployment
+         *      ↓
+         * Database
          *      ↓
          * Configuration
          *      ↓
@@ -63,8 +66,8 @@ public class InstallerService
             new InstallationPipeline()
                 .Add(new ValidationStep())
                 .Add(new DirectoryStep())
-                .Add(new DatabaseStep())
                 .Add(new ApiDeploymentStep())
+                .Add(new DatabaseStep())
                 .Add(new ConfigurationStep())
                 .Add(new FrontendDeploymentStep())
                 .Add(new LauncherDeploymentStep())
@@ -74,6 +77,9 @@ public class InstallerService
 
         uninstaller =
             new UninstallerService();
+
+        upgradeBackupService =
+            new UpgradeBackupService();
     }
 
 
@@ -264,44 +270,100 @@ public class InstallerService
 
 
 
-    private async Task ExecuteRepairAsync(
+    private Task ExecuteRepairAsync(
         IProgress<string>? progress,
         IProgress<int>? percentage)
     {
-        progress?.Report(
-            "Starting repair...");
-
-
-        WriteLog(
-            "Executing repair pipeline.");
-
-
-        await installPipeline.ExecuteAsync(
-            context,
+        return ExecuteRecoverablePipelineAsync(
+            "repair",
             progress,
             percentage);
     }
 
 
-
-    private async Task ExecuteUpgradeAsync(
+    private Task ExecuteUpgradeAsync(
         IProgress<string>? progress,
         IProgress<int>? percentage)
     {
-        progress?.Report(
-            "Starting upgrade...");
-
-
-        WriteLog(
-            "Executing upgrade pipeline.");
-
-
-        await installPipeline.ExecuteAsync(
-            context,
+        return ExecuteRecoverablePipelineAsync(
+            "upgrade",
             progress,
             percentage);
     }
 
+
+    private async Task ExecuteRecoverablePipelineAsync(
+        string operation,
+        IProgress<string>? progress,
+        IProgress<int>? percentage)
+    {
+        progress?.Report(
+            $"Preparing a recoverable {operation}...");
+
+        // Both repair and upgrade apply EF migrations. Do not start either
+        // operation when this installer cannot guarantee database rollback.
+        if (context.DatabaseType != DatabaseType.SQLite)
+        {
+            throw new NotSupportedException(
+                $"Automated {operation} is currently available only for SQLite installations. " +
+                "For SQL Server, a DBA-managed backup and restore workflow is required. " +
+                "No SQL Server migration was started.");
+        }
+
+        string backupDirectory =
+            upgradeBackupService.CreateBackup(
+                context,
+                progress);
+
+        WriteLog(
+            $"{operation} recovery snapshot created: {backupDirectory}");
+
+        try
+        {
+            progress?.Report(
+                $"Applying the PCS {operation} pipeline...");
+
+            await installPipeline.ExecuteAsync(
+                context,
+                progress,
+                percentage);
+
+            progress?.Report(
+                $"{operation} completed. Recovery snapshot retained at: {backupDirectory}");
+        }
+        catch (Exception operationException)
+        {
+            progress?.Report(
+                $"{operation} failed. Restoring the previous application and database...");
+
+            try
+            {
+                upgradeBackupService.Restore(
+                    context,
+                    backupDirectory,
+                    progress);
+
+                WriteLog(
+                    $"{operation} rollback completed successfully.");
+            }
+            catch (Exception rollbackException)
+            {
+                WriteLog(
+                    $"CRITICAL: {operation} rollback failed: {rollbackException}");
+
+                throw new AggregateException(
+                    $"PCS {operation} failed and automatic rollback was unsuccessful. " +
+                    $"Recovery snapshot: {backupDirectory}",
+                    operationException,
+                    rollbackException);
+            }
+
+            throw new InvalidOperationException(
+                $"PCS {operation} failed. The previous application files and SQLite database were restored. " +
+                $"Recovery snapshot retained at: {backupDirectory}",
+                operationException);
+        }
+    }
 
 
     private void ExecuteUninstall(

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using PCS.Installer.Models;
 
 namespace PCS.Installer.Services;
@@ -10,6 +11,7 @@ public class UninstallerService
         bool removeUserData = false)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ValidateInstallationRoot(context);
 
 
         /*
@@ -71,6 +73,7 @@ public class UninstallerService
             DeleteFolder(context.BackupPath);
             DeleteFolder(context.ImportPath);
             DeleteFolder(context.ExportPath);
+            DeleteFolder(GetUpgradeRecoveryBackupPath(context.InstallPath));
         }
 
 
@@ -120,6 +123,72 @@ public class UninstallerService
 
 
 
+    private static void ValidateInstallationRoot(InstallerContext context)
+    {
+        if (string.IsNullOrWhiteSpace(context.InstallPath) ||
+            !Path.IsPathRooted(context.InstallPath))
+        {
+            throw new InvalidOperationException(
+                "The PCS installation path must be an absolute path.");
+        }
+
+        if (!Directory.Exists(context.InstallPath))
+        {
+            throw new DirectoryNotFoundException(
+                $"The selected PCS installation directory was not found: {context.InstallPath}");
+        }
+
+        if ((File.GetAttributes(context.InstallPath) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException(
+                "The PCS installation directory cannot be a symbolic link or junction.");
+        }
+
+        string configFile = Path.Combine(context.ConfigPath, "pcs.config.json");
+        if (!File.Exists(configFile))
+        {
+            throw new InvalidOperationException(
+                "The selected directory does not contain the PCS installation marker. Uninstall was stopped.");
+        }
+
+        using JsonDocument configuration = JsonDocument.Parse(File.ReadAllText(configFile));
+        string? product = configuration.RootElement
+            .TryGetProperty("Installation", out JsonElement installationElement) &&
+            installationElement.TryGetProperty("Product", out JsonElement productElement)
+                ? productElement.GetString()
+                : null;
+
+        bool hasApplicationBinary =
+            File.Exists(Path.Combine(context.BackendPath, "PCS.API.exe")) ||
+            File.Exists(context.LauncherPath);
+
+        if (!string.Equals(product, context.ProductName, StringComparison.OrdinalIgnoreCase) ||
+            !hasApplicationBinary)
+        {
+            throw new InvalidOperationException(
+                "The selected directory could not be verified as a PCS installation. Uninstall was stopped.");
+        }
+    }
+
+
+    private static string GetUpgradeRecoveryBackupPath(string installPath)
+    {
+        string normalizedInstallPath = Path.TrimEndingDirectorySeparator(
+            Path.GetFullPath(installPath));
+        DirectoryInfo? parent = Directory.GetParent(normalizedInstallPath);
+
+        if (parent is null)
+        {
+            throw new InvalidOperationException(
+                "The PCS installation path has no parent directory.");
+        }
+
+        return Path.Combine(
+            parent.FullName,
+            $"{Path.GetFileName(normalizedInstallPath)}-UpgradeBackups");
+    }
+
+
     private static void DeleteFolder(
         string folder)
     {
@@ -128,33 +197,9 @@ public class UninstallerService
             return;
         }
 
-
         try
         {
-            DirectoryInfo directory =
-                new DirectoryInfo(folder);
-
-
-            foreach (
-                FileInfo file
-                in directory.GetFiles(
-                    "*",
-                    SearchOption.AllDirectories))
-            {
-                try
-                {
-                    file.IsReadOnly = false;
-                }
-                catch
-                {
-                    // Ignore individual file attribute errors.
-                }
-            }
-
-
-            Directory.Delete(
-                folder,
-                recursive: true);
+            DeleteDirectoryWithoutFollowingReparsePoints(folder);
         }
         catch (Exception ex)
         {
@@ -163,6 +208,36 @@ public class UninstallerService
                 $"Unable to remove installation directory '{folder}'.",
                 ex);
         }
+    }
+
+
+    private static void DeleteDirectoryWithoutFollowingReparsePoints(string path)
+    {
+        var directory = new DirectoryInfo(path);
+
+        // Delete a junction/symlink itself; never enumerate or delete its target.
+        if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            directory.Delete();
+            return;
+        }
+
+        foreach (FileInfo file in directory.GetFiles())
+        {
+            if ((file.Attributes & FileAttributes.ReparsePoint) == 0)
+            {
+                file.IsReadOnly = false;
+            }
+
+            file.Delete();
+        }
+
+        foreach (DirectoryInfo child in directory.GetDirectories())
+        {
+            DeleteDirectoryWithoutFollowingReparsePoints(child.FullName);
+        }
+
+        directory.Delete();
     }
 
 

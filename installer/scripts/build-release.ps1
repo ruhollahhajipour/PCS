@@ -19,6 +19,10 @@
 [CmdletBinding()]
 param()
 
+# CI runners can inherit PowerShell step-debugging preferences. A build must
+# remain non-interactive, otherwise the script can pause at provider cleanup.
+Set-PSDebug -Off
+$DebugPreference = "SilentlyContinue"
 $ErrorActionPreference = "Stop"
 
 function Invoke-Step {

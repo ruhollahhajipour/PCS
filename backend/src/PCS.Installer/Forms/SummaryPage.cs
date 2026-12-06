@@ -25,11 +25,17 @@ public class SummaryPage : InstallerPageBase
     {
         this.context = context;
 
-        PageTitle =
-            "Installation Summary";
+        PageTitle = context.Mode == InstallationMode.Uninstall
+            ? "Uninstall Summary"
+            : context.Mode == InstallationMode.Upgrade
+                ? "Upgrade Summary"
+                : context.Mode == InstallationMode.Repair
+                    ? "Repair Summary"
+                    : "Installation Summary";
 
-        PageDescription =
-            "Review your PCS configuration before starting the installation.";
+        PageDescription = context.Mode == InstallationMode.Uninstall
+            ? "Review what will be removed and what will be preserved."
+            : "Review your PCS configuration before starting the operation.";
 
         BuildContent();
     }
@@ -46,8 +52,9 @@ public class SummaryPage : InstallerPageBase
         Label introLabel =
             new Label
             {
-                Text =
-                    "Everything is ready. Please review the configuration below.",
+                Text = context.Mode == InstallationMode.Uninstall
+                    ? "Review the uninstall scope before continuing."
+                    : "Everything is ready. Please review the configuration below.",
 
                 Location =
                     new Point(
@@ -121,7 +128,9 @@ public class SummaryPage : InstallerPageBase
 
         AddCardTitle(
             locationCard,
-            "Installation Location");
+            context.Mode == InstallationMode.Uninstall
+                ? "Existing PCS Installation"
+                : "Installation Location");
 
         installPathValue =
             AddValueLabel(
@@ -178,6 +187,13 @@ public class SummaryPage : InstallerPageBase
             24,
             104,
             out authenticationValue);
+
+
+        bool isUninstall = context.Mode == InstallationMode.Uninstall;
+        editionCard.Visible = !isUninstall;
+        installationCard.Visible = !isUninstall;
+        locationCard.Visible = true;
+        databaseCard.Visible = !isUninstall;
 
 
         // =========================================================
@@ -240,8 +256,15 @@ public class SummaryPage : InstallerPageBase
         Label readyLabel =
             new Label
             {
-                Text =
-                    "Ready to install PCS. Click Next to begin.",
+                Text = isUninstall
+                    ? context.RemoveUserDataOnUninstall
+                        ? "PCS and all selected user data will be permanently deleted."
+                        : "PCS will be removed; database, backups and exchange files will be preserved."
+                    : context.Mode == InstallationMode.Upgrade
+                        ? "Ready to upgrade PCS. Click Next to begin."
+                        : context.Mode == InstallationMode.Repair
+                            ? "Ready to repair PCS. Click Next to begin."
+                            : "Ready to install PCS. Click Next to begin.",
 
                 Location =
                     new Point(

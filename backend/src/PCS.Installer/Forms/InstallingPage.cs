@@ -28,11 +28,21 @@ public class InstallingPage
         installerService =
             new InstallerService(context);
 
-        PageTitle =
-            "Installing PCS";
+        PageTitle = context.Mode switch
+        {
+            InstallationMode.Uninstall => "Uninstalling PCS",
+            InstallationMode.Upgrade => "Upgrading PCS",
+            InstallationMode.Repair => "Repairing PCS",
+            _ => "Installing PCS"
+        };
 
-        PageDescription =
-            "Please wait while PCS is being installed.";
+        PageDescription = context.Mode switch
+        {
+            InstallationMode.Uninstall => "Please wait while PCS is being removed.",
+            InstallationMode.Upgrade => "Please wait while PCS is being upgraded.",
+            InstallationMode.Repair => "Please wait while PCS is being repaired.",
+            _ => "Please wait while PCS is being installed."
+        };
 
         BuildContent();
     }
@@ -69,7 +79,13 @@ public class InstallingPage
             new Label
             {
                 Text =
-                    "INSTALLATION PROGRESS",
+                    installerContext.Mode == InstallationMode.Uninstall
+                    ? "UNINSTALL PROGRESS"
+                    : installerContext.Mode == InstallationMode.Upgrade
+                        ? "UPGRADE PROGRESS"
+                        : installerContext.Mode == InstallationMode.Repair
+                            ? "REPAIR PROGRESS"
+                            : "INSTALLATION PROGRESS",
 
                 Location =
                     new Point(
@@ -403,7 +419,7 @@ public class InstallingPage
             // =====================================================
 
             WriteLog(
-                "Starting PCS installation...");
+                $"Starting PCS {installerContext.Mode.ToString().ToLowerInvariant()}...");
 
             WriteLog(
                 $"Installer executable: {Environment.ProcessPath}");

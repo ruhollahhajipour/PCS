@@ -21,11 +21,13 @@ public class InstallLocationPage : InstallerPageBase
     {
         this.context = context;
 
-        PageTitle =
-            "Installation Location";
+        PageTitle = context.Mode == InstallationMode.Uninstall
+            ? "Existing Installation Location"
+            : "Installation Location";
 
-        PageDescription =
-            "Choose where PCS will be installed on this computer.";
+        PageDescription = context.Mode == InstallationMode.Uninstall
+            ? "Select the existing PCS installation folder to remove."
+            : "Choose where PCS will be installed on this computer.";
 
         BuildContent();
     }
@@ -93,8 +95,9 @@ public class InstallLocationPage : InstallerPageBase
             new Label
             {
                 Text =
-                    "Select the folder where PCS application files " +
-                    "and local configuration will be stored.",
+                    context.Mode == InstallationMode.Uninstall
+                        ? "Select the folder containing the existing PCS application and configuration."
+                        : "Select the folder where PCS application files and local configuration will be stored.",
 
                 Location =
                     new Point(
@@ -125,7 +128,9 @@ public class InstallLocationPage : InstallerPageBase
             new Label
             {
                 Text =
-                    "Installation path",
+                    context.Mode == InstallationMode.Uninstall
+                        ? "Existing PCS folder"
+                        : "Installation path",
 
                 Location =
                     new Point(
@@ -226,7 +231,9 @@ public class InstallLocationPage : InstallerPageBase
                     Color.Transparent,
 
                 Text =
-                    "✓ This location can be used without administrator privileges."
+                    context.Mode == InstallationMode.Uninstall
+                        ? "Select the folder where PCS is currently installed."
+                        : "✓ This location can be used without administrator privileges."
             };
 
 
@@ -277,7 +284,9 @@ public class InstallLocationPage : InstallerPageBase
             new Label
             {
                 Text =
-                    "Installation information",
+                    context.Mode == InstallationMode.Uninstall
+                        ? "Uninstall information"
+                        : "Installation information",
 
                 Location =
                     new Point(
@@ -304,9 +313,9 @@ public class InstallLocationPage : InstallerPageBase
             new Label
             {
                 Text =
-                    "PCS is configured for a per-user installation. " +
-                    "The default location is inside your Windows user profile, " +
-                    "so normal installation does not require UAC elevation.",
+                    context.Mode == InstallationMode.Uninstall
+                        ? "The selected folder is validated before removal. User data is preserved unless you explicitly choose otherwise."
+                        : "PCS is configured for a per-user installation. The default location is inside your Windows user profile, so normal installation does not require UAC elevation.",
 
                 Location =
                     new Point(
@@ -348,6 +357,7 @@ public class InstallLocationPage : InstallerPageBase
         context.InstallPath =
             pathBox.Text.Trim();
 
+        UpdatePathStatus();
 
         ResumeLayout(false);
     }
@@ -389,6 +399,22 @@ public class InstallLocationPage : InstallerPageBase
             return;
         }
 
+
+        if (context.Mode == InstallationMode.Uninstall)
+        {
+            bool looksLikePcs =
+                File.Exists(Path.Combine(path, "Config", "pcs.config.json")) &&
+                (File.Exists(Path.Combine(path, "Backend", "PCS.API.exe")) ||
+                 File.Exists(Path.Combine(path, "Launcher", "PCS.Launcher.exe")));
+
+            pathStatusLabel.Text = looksLikePcs
+                ? "✓ Existing PCS installation detected."
+                : "The selected folder does not appear to contain a PCS installation.";
+            pathStatusLabel.ForeColor = looksLikePcs
+                ? Colors.Success
+                : Colors.TextSecondary;
+            return;
+        }
 
         pathStatusLabel.Text =
             "✓ Installation location is ready.";
