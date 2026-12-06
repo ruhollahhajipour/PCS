@@ -13,7 +13,7 @@ public sealed class ProjectCalendarDayConfiguration
         {
             table.HasCheckConstraint(
                 "CK_ProjectCalendarDays_WeekdayOrDate",
-                "((DayOfWeek IS NOT NULL AND Date IS NULL) OR (DayOfWeek IS NULL AND Date IS NOT NULL))");
+                "((DayOfWeek IS NOT NULL AND ExceptionDate IS NULL) OR (DayOfWeek IS NULL AND ExceptionDate IS NOT NULL))");
 
             table.HasCheckConstraint(
                 "CK_ProjectCalendarDays_DayOfWeek",
@@ -39,7 +39,7 @@ public sealed class ProjectCalendarDayConfiguration
         {
             x.CalendarId,
             x.DayOfWeek,
-            x.Date
+            x.ExceptionDate
         }).IsUnique();
     }
 }
