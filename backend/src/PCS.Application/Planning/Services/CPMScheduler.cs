@@ -292,22 +292,28 @@ public sealed class CpmScheduler : ICpmScheduler
             lateFinishes.Add(activity.Id, latestFinish);
         }
 
+        DateTimeOffset[] scheduleInstants = earlyStarts.Values
+            .Concat(earlyFinishes.Values)
+            .Concat(lateStarts.Values)
+            .Concat(lateFinishes.Values)
+            .Append(projectFinishAt)
+            .ToArray();
+
+        IReadOnlyDictionary<DateTimeOffset, decimal> projectWorkingOffsets =
+            _workingTime.GetWorkingMinuteOffsets(
+                defaultCalendar,
+                projectStartAt,
+                scheduleInstants);
+
+        decimal projectDurationWorkingMinutes = projectWorkingOffsets[projectFinishAt];
+
         var result = new CpmResultDto
         {
             ProjectId = projectId,
             ProjectStartAt = projectStartAt,
             ProjectFinishAt = projectFinishAt,
-            ProjectDurationWorkingMinutes = ToLongMinutes(
-                _workingTime.GetWorkingMinutesBetween(
-                    defaultCalendar,
-                    projectStartAt,
-                    projectFinishAt)),
-            ProjectDuration = ToLegacyWorkingDays(
-                _workingTime.GetSignedWorkingMinutesBetween(
-                    defaultCalendar,
-                    projectStartAt,
-                    projectFinishAt),
-                defaultCalendar),
+            ProjectDurationWorkingMinutes = ToLongMinutes(projectDurationWorkingMinutes),
+            ProjectDuration = ToLegacyWorkingDays(projectDurationWorkingMinutes, defaultCalendar),
             TotalActivities = activities.Count
         };
 
@@ -378,10 +384,18 @@ public sealed class CpmScheduler : ICpmScheduler
             long drivingFloatMinutes = freeFloatMinutes;
             bool isCritical = totalFloatMinutes <= 0;
 
-            int earlyStartOffset = ToLegacyOffset(defaultCalendar, projectStartAt, earlyStart);
-            int earlyFinishOffset = ToLegacyOffset(defaultCalendar, projectStartAt, earlyFinish);
-            int lateStartOffset = ToLegacyOffset(defaultCalendar, projectStartAt, lateStart);
-            int lateFinishOffset = ToLegacyOffset(defaultCalendar, projectStartAt, lateFinish);
+            int earlyStartOffset = ToLegacyWorkingDays(
+                projectWorkingOffsets[earlyStart],
+                defaultCalendar);
+            int earlyFinishOffset = ToLegacyWorkingDays(
+                projectWorkingOffsets[earlyFinish],
+                defaultCalendar);
+            int lateStartOffset = ToLegacyWorkingDays(
+                projectWorkingOffsets[lateStart],
+                defaultCalendar);
+            int lateFinishOffset = ToLegacyWorkingDays(
+                projectWorkingOffsets[lateFinish],
+                defaultCalendar);
 
             int totalFloatDays = ToLegacyWorkingDays(totalFloatMinutes, activityCalendar);
             int freeFloatDays = ToLegacyWorkingDays(freeFloatMinutes, activityCalendar);
@@ -440,17 +454,6 @@ public sealed class CpmScheduler : ICpmScheduler
 
         return result;
     }
-
-    private int ToLegacyOffset(
-        ProjectCalendar projectCalendar,
-        DateTimeOffset projectStartAt,
-        DateTimeOffset instant) =>
-        ToLegacyWorkingDays(
-            _workingTime.GetSignedWorkingMinutesBetween(
-                projectCalendar,
-                projectStartAt,
-                instant),
-            projectCalendar);
 
     private static int ToLegacyWorkingDays(
         decimal workingMinutes,
