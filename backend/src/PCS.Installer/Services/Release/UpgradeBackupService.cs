@@ -149,6 +149,20 @@ public sealed class UpgradeBackupService
                 "The PCS upgrade recovery snapshot could not be found.");
         }
 
+        string databasePath = GetSqliteDatabasePath(context);
+        string databaseBackupPath = Path.Combine(
+            normalizedBackupRoot,
+            "Database",
+            Path.GetFileName(databasePath));
+
+        // Validate the complete recovery set before changing any installed files.
+        if (!File.Exists(databaseBackupPath))
+        {
+            throw new FileNotFoundException(
+                "The SQLite database snapshot is missing; rollback was stopped before changing installed files.",
+                databaseBackupPath);
+        }
+
         progress?.Report("Restoring previous application files...");
 
         foreach (string directoryName in ApplicationDirectories)
@@ -168,19 +182,6 @@ public sealed class UpgradeBackupService
         }
 
         progress?.Report("Restoring the previous SQLite database...");
-
-        string databasePath = GetSqliteDatabasePath(context);
-        string databaseBackupPath = Path.Combine(
-            normalizedBackupRoot,
-            "Database",
-            Path.GetFileName(databasePath));
-
-        if (!File.Exists(databaseBackupPath))
-        {
-            throw new FileNotFoundException(
-                "The SQLite database snapshot is missing; database rollback could not be completed.",
-                databaseBackupPath);
-        }
 
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
 
