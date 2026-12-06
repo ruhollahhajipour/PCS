@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
 using PCS.Installer.Models;
 using PCS.Installer.Services.Release;
 using Xunit;
@@ -30,7 +31,19 @@ public sealed class UpgradeBackupServiceTests
         File.WriteAllText(Path.Combine(backendPath, "PCS.API.dll"), "old-api");
         File.WriteAllText(Path.Combine(frontendPath, "index.html"), "old-ui");
         File.WriteAllText(Path.Combine(launcherPath, "PCS.Launcher.exe"), "old-launcher");
-        File.WriteAllText(Path.Combine(configPath, "appsettings.json"), "old-config");
+        string connectionString = $"Data Source={databasePath}";
+        string oldAppSettings = JsonSerializer.Serialize(new
+        {
+            Database = new { Provider = "Sqlite" },
+            ConnectionStrings = new { DefaultConnection = connectionString },
+            Marker = "old-config"
+        });
+        File.WriteAllText(Path.Combine(backendPath, "appsettings.json"), oldAppSettings);
+        File.WriteAllText(Path.Combine(configPath, "pcs.config.json"), JsonSerializer.Serialize(new
+        {
+            ConnectionString = connectionString,
+            Provider = "Sqlite"
+        }));
 
         using (var database = new SqliteConnection($"Data Source={databasePath}"))
         {
@@ -60,7 +73,7 @@ public sealed class UpgradeBackupServiceTests
             File.WriteAllText(Path.Combine(backendPath, "PCS.API.dll"), "new-api");
             Directory.Delete(frontendPath, recursive: true);
             File.Delete(Path.Combine(launcherPath, "PCS.Launcher.exe"));
-            File.WriteAllText(Path.Combine(configPath, "appsettings.json"), "new-config");
+            File.WriteAllText(Path.Combine(backendPath, "appsettings.json"), "new-config");
 
             using (var database = new SqliteConnection($"Data Source={databasePath}"))
             {
@@ -75,7 +88,7 @@ public sealed class UpgradeBackupServiceTests
             Assert.Equal("old-api", File.ReadAllText(Path.Combine(backendPath, "PCS.API.dll")));
             Assert.Equal("old-ui", File.ReadAllText(Path.Combine(frontendPath, "index.html")));
             Assert.Equal("old-launcher", File.ReadAllText(Path.Combine(launcherPath, "PCS.Launcher.exe")));
-            Assert.Equal("old-config", File.ReadAllText(Path.Combine(configPath, "appsettings.json")));
+            Assert.Equal(oldAppSettings, File.ReadAllText(Path.Combine(backendPath, "appsettings.json")));
 
             using (var restoredDatabase = new SqliteConnection($"Data Source={databasePath}"))
             {
@@ -114,6 +127,68 @@ public sealed class UpgradeBackupServiceTests
                 () => new UpgradeBackupService().CreateBackup(context));
 
             Assert.False(Directory.Exists(root));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void CreateBackup_WhenSelectedDatabaseDiffersFromInstalledConfiguration_StopsBeforeSnapshot()
+    {
+        string root = Path.Combine(
+            Path.GetTempPath(),
+            "PCS-Installer-Upgrade-Tests",
+            Guid.NewGuid().ToString("N"));
+        string installPath = Path.Combine(root, "PCS");
+        string backendPath = Path.Combine(installPath, "Backend");
+        string configPath = Path.Combine(installPath, "Config");
+        string installedDatabasePath = Path.Combine(installPath, "Database", "PCS.db");
+        string selectedDatabasePath = Path.Combine(installPath, "Database", "Other.db");
+
+        Directory.CreateDirectory(backendPath);
+        Directory.CreateDirectory(configPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(installedDatabasePath)!);
+
+        using (var installedDatabase = new SqliteConnection($"Data Source={installedDatabasePath}"))
+        {
+            installedDatabase.Open();
+        }
+
+        using (var selectedDatabase = new SqliteConnection($"Data Source={selectedDatabasePath}"))
+        {
+            selectedDatabase.Open();
+        }
+
+        string installedConnection = $"Data Source={installedDatabasePath}";
+        File.WriteAllText(
+            Path.Combine(configPath, "pcs.config.json"),
+            JsonSerializer.Serialize(new { ConnectionString = installedConnection, Provider = "Sqlite" }));
+        File.WriteAllText(
+            Path.Combine(backendPath, "appsettings.json"),
+            JsonSerializer.Serialize(new
+            {
+                Database = new { Provider = "Sqlite" },
+                ConnectionStrings = new { DefaultConnection = installedConnection }
+            }));
+
+        var context = new InstallerContext
+        {
+            InstallPath = installPath,
+            DatabaseType = DatabaseType.SQLite,
+            DatabaseName = "Other"
+        };
+
+        try
+        {
+            Assert.Throws<InvalidOperationException>(
+                () => new UpgradeBackupService().CreateBackup(context));
+
+            Assert.False(Directory.Exists(Path.Combine(root, "PCS-UpgradeBackups")));
         }
         finally
         {
