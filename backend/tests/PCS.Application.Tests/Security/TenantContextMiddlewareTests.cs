@@ -412,6 +412,54 @@ public sealed class TenantContextMiddlewareTests
 
         Assert.Equal(StatusCodes.Status401Unauthorized, secondContext.Response.StatusCode);
         Assert.False(secondNextCalled);
+
+        // A newly issued token reflects the restored role assignment.
+        assignment.IsActive = true;
+        await dbContext.SaveChangesAsync();
+
+        string permissionStamp = jwtService.CreateSecurityStamp(
+            user.Id,
+            user.PasswordHash,
+            company.Id,
+            ["PROJECT_EDITOR"],
+            ["PMS_PROJECT_EDIT"]);
+
+        bool permissionRequestReachedNext = false;
+        var permissionMiddleware = new TenantContextMiddleware(_ =>
+        {
+            permissionRequestReachedNext = true;
+            return Task.CompletedTask;
+        });
+        var permissionContext = CreateHttpContext(
+            user.Id,
+            company.Id,
+            securityStamp: permissionStamp,
+            roles: ["PROJECT_EDITOR"],
+            permissions: ["PMS_PROJECT_EDIT"]);
+        await permissionMiddleware.InvokeAsync(permissionContext, dbContext, jwtService);
+
+        Assert.Equal(StatusCodes.Status200OK, permissionContext.Response.StatusCode);
+        Assert.True(permissionRequestReachedNext);
+
+        permission.IsActive = false;
+        await dbContext.SaveChangesAsync();
+
+        bool stalePermissionReachedNext = false;
+        var stalePermissionMiddleware = new TenantContextMiddleware(_ =>
+        {
+            stalePermissionReachedNext = true;
+            return Task.CompletedTask;
+        });
+        var stalePermissionContext = CreateHttpContext(
+            user.Id,
+            company.Id,
+            securityStamp: permissionStamp,
+            roles: ["PROJECT_EDITOR"],
+            permissions: ["PMS_PROJECT_EDIT"]);
+        await stalePermissionMiddleware.InvokeAsync(stalePermissionContext, dbContext, jwtService);
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, stalePermissionContext.Response.StatusCode);
+        Assert.False(stalePermissionReachedNext);
     }
 
     [Fact]
