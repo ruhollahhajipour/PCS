@@ -42,7 +42,8 @@ public sealed class UpgradeBackupServiceTests
         File.WriteAllText(Path.Combine(configPath, "pcs.config.json"), JsonSerializer.Serialize(new
         {
             ConnectionString = connectionString,
-            Provider = "Sqlite"
+            Provider = "Sqlite",
+            Installation = new { Product = "PCS" }
         }));
 
         using (var database = new SqliteConnection($"Data Source={databasePath};Pooling=False"))
@@ -167,7 +168,12 @@ public sealed class UpgradeBackupServiceTests
         string installedConnection = $"Data Source={installedDatabasePath}";
         File.WriteAllText(
             Path.Combine(configPath, "pcs.config.json"),
-            JsonSerializer.Serialize(new { ConnectionString = installedConnection, Provider = "Sqlite" }));
+            JsonSerializer.Serialize(new
+            {
+                ConnectionString = installedConnection,
+                Provider = "Sqlite",
+                Installation = new { Product = "PCS" }
+            }));
         File.WriteAllText(
             Path.Combine(backendPath, "appsettings.json"),
             JsonSerializer.Serialize(new
