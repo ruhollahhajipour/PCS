@@ -148,12 +148,15 @@ public sealed class UpgradeBackupServiceTests
         string installPath = Path.Combine(root, "PCS");
         string backendPath = Path.Combine(installPath, "Backend");
         string configPath = Path.Combine(installPath, "Config");
+        string launcherPath = Path.Combine(installPath, "Launcher");
         string installedDatabasePath = Path.Combine(installPath, "Database", "PCS.db");
         string selectedDatabasePath = Path.Combine(installPath, "Database", "Other.db");
 
         Directory.CreateDirectory(backendPath);
         Directory.CreateDirectory(configPath);
+        Directory.CreateDirectory(launcherPath);
         Directory.CreateDirectory(Path.GetDirectoryName(installedDatabasePath)!);
+        File.WriteAllText(Path.Combine(launcherPath, "PCS.Launcher.exe"), "launcher");
 
         using (var installedDatabase = new SqliteConnection($"Data Source={installedDatabasePath};Pooling=False"))
         {
