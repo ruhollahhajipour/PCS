@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using PCS.Application.Identity.DTOs;
 using PCS.Application.Plants.DTOs;
 using PCS.Application.Projects.DTOs;
+using PCS.Domain.Entities.Planning;
+using PCS.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace PCS.Application.Tests.Api;
 
@@ -148,6 +151,62 @@ public sealed class TenantIsolationHttpTests
             (await bob.PostAsJsonAsync(
                 "/api/plants",
                 new CreatePlantDto { Code = "PL-INJECT", Name = "Injected", CompanyId = _factory.CompanyA })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Pms_wbs_activities_and_gantt_are_isolated_between_companies()
+    {
+        var (alice, _) = await ApiTestClient.LoginAsync(_factory, "alice");
+        var (bob, _) = await ApiTestClient.LoginAsync(_factory, "bob");
+
+        Guid projectId = await CreateProjectAsync(alice, _factory.CompanyA, "ISO-PMS");
+        Guid wbsId = Guid.NewGuid();
+        Guid activityId = Guid.NewGuid();
+
+        using (IServiceScope scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PCSDbContext>();
+            db.WbsNodes.Add(new WbsNode
+            {
+                Id = wbsId,
+                ProjectId = projectId,
+                Code = "WBS-ISO-001",
+                Name = "Alice confidential work package",
+                Level = 1,
+                SortOrder = 1,
+                Path = "WBS-ISO-001",
+                IsActive = true
+            });
+            db.Activities.Add(new Activity
+            {
+                Id = activityId,
+                ProjectId = projectId,
+                WbsNodeId = wbsId,
+                Code = "ACT-ISO-001",
+                Name = "Alice confidential activity",
+                Duration = 5,
+                RemainingDuration = 5,
+                Status = "NotStarted",
+                IsActive = true
+            });
+            await db.SaveChangesAsync();
+        }
+
+        string aliceWbs = await alice.GetStringAsync($"/api/pms/{projectId}/wbs");
+        string aliceActivities = await alice.GetStringAsync($"/api/pms/{projectId}/activities");
+        string aliceGantt = await alice.GetStringAsync($"/api/pms/gantt/{projectId}");
+
+        Assert.Contains("WBS-ISO-001", aliceWbs);
+        Assert.Contains(activityId.ToString(), aliceActivities);
+        Assert.Contains(activityId.ToString(), aliceGantt);
+
+        string bobWbs = await bob.GetStringAsync($"/api/pms/{projectId}/wbs");
+        string bobActivities = await bob.GetStringAsync($"/api/pms/{projectId}/activities");
+        string bobGantt = await bob.GetStringAsync($"/api/pms/gantt/{projectId}");
+
+        Assert.DoesNotContain("WBS-ISO-001", bobWbs);
+        Assert.DoesNotContain(activityId.ToString(), bobActivities);
+        Assert.DoesNotContain(activityId.ToString(), bobGantt);
     }
 
     [Fact]
