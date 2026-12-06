@@ -6,6 +6,13 @@ public interface IJwtService
 {
     string CreateSecurityStamp(Guid userId, string passwordHash);
 
+    string CreateSecurityStamp(
+        Guid userId,
+        string passwordHash,
+        Guid? companyId,
+        IEnumerable<string> roles,
+        IEnumerable<string> permissions);
+
     string GenerateToken(
         Guid userId,
         string username,
