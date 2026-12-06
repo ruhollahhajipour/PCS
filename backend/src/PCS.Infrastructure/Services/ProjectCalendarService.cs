@@ -1,0 +1,499 @@
+using System.Data;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using PCS.Application.Planning.DTOs;
+using PCS.Application.Planning.Interfaces;
+using PCS.Domain.Entities.Planning;
+using PCS.Infrastructure.Persistence;
+
+namespace PCS.Infrastructure.Services;
+
+public sealed class ProjectCalendarService : IProjectCalendarService
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly PCSDbContext _dbContext;
+
+    public ProjectCalendarService(PCSDbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
+
+    public async Task<IReadOnlyList<ProjectCalendarDto>> GetAllAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureProjectExistsAsync(projectId, cancellationToken);
+
+        var calendars = await _dbContext.ProjectCalendars
+            .AsNoTracking()
+            .Include(x => x.Days)
+            .Where(x => x.ProjectId == projectId)
+            .OrderByDescending(x => x.IsDefault)
+            .ThenBy(x => x.Name)
+            .ToListAsync(cancellationToken);
+
+        return calendars.Select(Map).ToList();
+    }
+
+    public async Task<ProjectCalendarDto> CreateAsync(
+        Guid projectId,
+        SaveProjectCalendarDto request,
+        CancellationToken cancellationToken = default)
+    {
+        Validate(request);
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        await EnsureProjectExistsAsync(projectId, cancellationToken);
+
+        bool hasDefault = await _dbContext.ProjectCalendars
+            .AnyAsync(x => x.ProjectId == projectId && x.IsDefault, cancellationToken);
+
+        bool makeDefault = request.IsDefault || !hasDefault;
+        if (makeDefault)
+        {
+            await ClearDefaultAsync(projectId, null, cancellationToken);
+        }
+
+        bool duplicateName = await _dbContext.ProjectCalendars
+            .AnyAsync(
+                x => x.ProjectId == projectId && x.Name == request.Name.Trim(),
+                cancellationToken);
+
+        if (duplicateName)
+        {
+            throw new InvalidOperationException(
+                $"A calendar named '{request.Name.Trim()}' already exists in this project.");
+        }
+
+        var calendar = new ProjectCalendar
+        {
+            Id = Guid.NewGuid(),
+            ProjectId = projectId,
+            Name = request.Name.Trim(),
+            Description = NormalizeOptional(request.Description),
+            TimeZoneId = request.TimeZoneId.Trim(),
+            IsDefault = makeDefault,
+            IsActive = true
+        };
+
+        ApplyLegacyWorkingWeek(calendar, request.Days);
+        _dbContext.ProjectCalendars.Add(calendar);
+        AddCalendarDays(calendar.Id, request.Days);
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return Map(calendar);
+    }
+
+    public async Task<ProjectCalendarDto> UpdateAsync(
+        Guid projectId,
+        Guid calendarId,
+        SaveProjectCalendarDto request,
+        CancellationToken cancellationToken = default)
+    {
+        Validate(request);
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        var calendar = await _dbContext.ProjectCalendars
+            .Include(x => x.Days)
+            .SingleOrDefaultAsync(
+                x => x.Id == calendarId && x.ProjectId == projectId,
+                cancellationToken);
+
+        if (calendar is null)
+        {
+            throw new KeyNotFoundException("Project calendar was not found.");
+        }
+
+        if (calendar.IsDefault && !request.IsDefault)
+        {
+            throw new InvalidOperationException(
+                "A project must retain a default calendar. Set another calendar as default first.");
+        }
+
+        bool duplicateName = await _dbContext.ProjectCalendars
+            .AnyAsync(
+                x => x.ProjectId == projectId &&
+                     x.Id != calendarId &&
+                     x.Name == request.Name.Trim(),
+                cancellationToken);
+
+        if (duplicateName)
+        {
+            throw new InvalidOperationException(
+                $"A calendar named '{request.Name.Trim()}' already exists in this project.");
+        }
+
+        if (request.IsDefault && !calendar.IsDefault)
+        {
+            await ClearDefaultAsync(projectId, calendarId, cancellationToken);
+        }
+
+        calendar.Name = request.Name.Trim();
+        calendar.Description = NormalizeOptional(request.Description);
+        calendar.TimeZoneId = request.TimeZoneId.Trim();
+        calendar.IsDefault = request.IsDefault;
+        ApplyLegacyWorkingWeek(calendar, request.Days);
+
+        // Calendar day rows are configuration, not transactional history.
+        // Physical replacement avoids collisions with the unique weekday/date index.
+        _dbContext.ProjectCalendarDays.RemoveRange(calendar.Days);
+        calendar.Days.Clear();
+        AddCalendarDays(calendar.Id, request.Days);
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return Map(calendar);
+    }
+
+    public async Task DeleteAsync(
+        Guid projectId,
+        Guid calendarId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        var calendar = await _dbContext.ProjectCalendars
+            .Include(x => x.Days)
+            .SingleOrDefaultAsync(
+                x => x.Id == calendarId && x.ProjectId == projectId,
+                cancellationToken);
+
+        if (calendar is null)
+        {
+            throw new KeyNotFoundException("Project calendar was not found.");
+        }
+
+        if (calendar.IsDefault)
+        {
+            throw new InvalidOperationException(
+                "The default project calendar cannot be deleted.");
+        }
+
+        bool isAssigned = await _dbContext.Activities
+            .AnyAsync(
+                x => x.ProjectId == projectId && x.CalendarId == calendarId,
+                cancellationToken);
+
+        if (isAssigned)
+        {
+            throw new InvalidOperationException(
+                "The calendar is assigned to one or more activities. Reassign those activities before deleting it.");
+        }
+
+        DateTime now = DateTime.UtcNow;
+        calendar.IsDeleted = true;
+        calendar.DeletedAt = now;
+        calendar.UpdatedAt = now;
+
+        foreach (var day in calendar.Days)
+        {
+            day.IsDeleted = true;
+            day.DeletedAt = now;
+            day.UpdatedAt = now;
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task SetActivityCalendarAsync(
+        Guid projectId,
+        Guid activityId,
+        Guid? calendarId,
+        CancellationToken cancellationToken = default)
+    {
+        var activity = await _dbContext.Activities
+            .SingleOrDefaultAsync(
+                x => x.Id == activityId && x.ProjectId == projectId,
+                cancellationToken);
+
+        if (activity is null)
+        {
+            throw new KeyNotFoundException("Activity was not found in this project.");
+        }
+
+        if (calendarId.HasValue)
+        {
+            bool calendarExists = await _dbContext.ProjectCalendars
+                .AnyAsync(
+                    x => x.Id == calendarId.Value &&
+                         x.ProjectId == projectId &&
+                         x.IsActive,
+                    cancellationToken);
+
+            if (!calendarExists)
+            {
+                throw new KeyNotFoundException(
+                    "The selected calendar was not found in this project.");
+            }
+        }
+
+        activity.CalendarId = calendarId;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task EnsureProjectExistsAsync(
+        Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        bool exists = await _dbContext.Projects
+            .AnyAsync(x => x.Id == projectId, cancellationToken);
+
+        if (!exists)
+        {
+            throw new KeyNotFoundException("Project was not found in the current tenant.");
+        }
+    }
+
+    private async Task ClearDefaultAsync(
+        Guid projectId,
+        Guid? exceptCalendarId,
+        CancellationToken cancellationToken)
+    {
+        var query = _dbContext.ProjectCalendars
+            .Where(x => x.ProjectId == projectId && x.IsDefault);
+
+        if (exceptCalendarId.HasValue)
+        {
+            query = query.Where(x => x.Id != exceptCalendarId.Value);
+        }
+
+        await query.ExecuteUpdateAsync(
+            setters => setters.SetProperty(x => x.IsDefault, false),
+            cancellationToken);
+    }
+
+    private void AddCalendarDays(Guid calendarId, IEnumerable<ProjectCalendarDayDto> days)
+    {
+        foreach (var day in days)
+        {
+            _dbContext.ProjectCalendarDays.Add(new ProjectCalendarDay
+            {
+                Id = Guid.NewGuid(),
+                CalendarId = calendarId,
+                DayOfWeek = day.DayOfWeek,
+                ExceptionDate = day.ExceptionDate,
+                IsWorkingDay = day.IsWorkingDay,
+                Name = NormalizeOptional(day.Name),
+                IntervalsJson = JsonSerializer.Serialize(
+                    day.IsWorkingDay ? day.Intervals : [],
+                    JsonOptions)
+            });
+        }
+    }
+
+    private static void ApplyLegacyWorkingWeek(
+        ProjectCalendar calendar,
+        IReadOnlyCollection<ProjectCalendarDayDto> days)
+    {
+        var weekly = days
+            .Where(x => x.DayOfWeek.HasValue)
+            .OrderBy(x => x.DayOfWeek)
+            .ToList();
+
+        var workingDays = weekly
+            .Where(x => x.IsWorkingDay)
+            .ToList();
+
+        calendar.WorkingDaysPerWeek = workingDays.Count;
+        calendar.WorkingHoursPerDay = workingDays.Count == 0
+            ? 0m
+            : workingDays.Average(x => x.Intervals.Sum(IntervalHours));
+
+        calendar.SundayWorking = IsWorking(weekly, 0);
+        calendar.MondayWorking = IsWorking(weekly, 1);
+        calendar.TuesdayWorking = IsWorking(weekly, 2);
+        calendar.WednesdayWorking = IsWorking(weekly, 3);
+        calendar.ThursdayWorking = IsWorking(weekly, 4);
+        calendar.FridayWorking = IsWorking(weekly, 5);
+        calendar.SaturdayWorking = IsWorking(weekly, 6);
+
+        var firstInterval = workingDays
+            .SelectMany(x => x.Intervals)
+            .OrderBy(x => x.StartHour)
+            .FirstOrDefault();
+
+        if (firstInterval is not null)
+        {
+            calendar.WorkStart = ToTimeOnly(firstInterval.StartHour);
+            calendar.WorkFinish = ToTimeOnly(firstInterval.EndHour);
+        }
+        else
+        {
+            calendar.WorkStart = null;
+            calendar.WorkFinish = null;
+        }
+    }
+
+    private static bool IsWorking(
+        IEnumerable<ProjectCalendarDayDto> days,
+        int dayOfWeek) =>
+        days.Single(x => x.DayOfWeek == dayOfWeek).IsWorkingDay;
+
+    private static decimal IntervalHours(CalendarWorkingIntervalDto interval)
+    {
+        decimal end = interval.EndHour + (24m * interval.EndDayOffset);
+        return end - interval.StartHour;
+    }
+
+    private static TimeOnly ToTimeOnly(decimal hour)
+    {
+        long ticks = (long)decimal.Round(
+            hour * TimeSpan.TicksPerHour,
+            0,
+            MidpointRounding.AwayFromZero);
+
+        return TimeOnly.FromTimeSpan(TimeSpan.FromTicks(ticks));
+    }
+
+    private static ProjectCalendarDto Map(ProjectCalendar calendar)
+    {
+        return new ProjectCalendarDto
+        {
+            Id = calendar.Id,
+            Name = calendar.Name,
+            Description = calendar.Description,
+            TimeZoneId = calendar.TimeZoneId,
+            IsDefault = calendar.IsDefault,
+            IsActive = calendar.IsActive,
+            WorkingDaysPerWeek = calendar.WorkingDaysPerWeek,
+            WorkingHoursPerDay = calendar.WorkingHoursPerDay,
+            Days = calendar.Days
+                .OrderBy(x => x.DayOfWeek ?? 7)
+                .ThenBy(x => x.ExceptionDate)
+                .Select(x => new ProjectCalendarDayDto
+                {
+                    DayOfWeek = x.DayOfWeek,
+                    ExceptionDate = x.ExceptionDate,
+                    IsWorkingDay = x.IsWorkingDay,
+                    Name = x.Name,
+                    Intervals = JsonSerializer.Deserialize<List<CalendarWorkingIntervalDto>>(
+                        x.IntervalsJson,
+                        JsonOptions) ?? []
+                })
+                .ToList()
+        };
+    }
+
+    private static void Validate(SaveProjectCalendarDto request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 200)
+        {
+            throw new ArgumentException("Calendar name is required and must be at most 200 characters.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.TimeZoneId) || request.TimeZoneId.Trim().Length > 100)
+        {
+            throw new ArgumentException("A valid time-zone identifier is required.");
+        }
+
+        try
+        {
+            _ = TimeZoneInfo.FindSystemTimeZoneById(request.TimeZoneId.Trim());
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            throw new ArgumentException($"Unknown time-zone identifier '{request.TimeZoneId}'.");
+        }
+        catch (InvalidTimeZoneException)
+        {
+            throw new ArgumentException($"Invalid time-zone identifier '{request.TimeZoneId}'.");
+        }
+
+        if (request.Days is null)
+        {
+            throw new ArgumentException("Calendar day definitions are required.");
+        }
+
+        var weekly = request.Days.Where(x => x.DayOfWeek.HasValue).ToList();
+        if (weekly.Count != 7 ||
+            weekly.Select(x => x.DayOfWeek!.Value).Distinct().Count() != 7 ||
+            weekly.Any(x => x.DayOfWeek is < 0 or > 6))
+        {
+            throw new ArgumentException(
+                "A calendar must define each recurring weekday exactly once (Sunday=0 through Saturday=6).");
+        }
+
+        var exceptions = request.Days.Where(x => x.ExceptionDate.HasValue).ToList();
+        if (request.Days.Any(x => x.DayOfWeek.HasValue == x.ExceptionDate.HasValue))
+        {
+            throw new ArgumentException(
+                "Each calendar day row must define either DayOfWeek or ExceptionDate, but not both.");
+        }
+
+        if (exceptions.Select(x => x.ExceptionDate).Distinct().Count() != exceptions.Count)
+        {
+            throw new ArgumentException("Calendar exception dates must be unique.");
+        }
+
+        foreach (var day in request.Days)
+        {
+            if (!day.IsWorkingDay)
+            {
+                if (day.Intervals.Count > 0)
+                {
+                    throw new ArgumentException(
+                        "Non-working calendar days cannot contain working intervals.");
+                }
+
+                continue;
+            }
+
+            if (day.Intervals.Count == 0)
+            {
+                throw new ArgumentException(
+                    "Every working calendar day must contain at least one working interval.");
+            }
+
+            var intervals = day.Intervals
+                .OrderBy(x => x.StartHour)
+                .ToList();
+
+            if (intervals.Any(x =>
+                    x.StartHour < 0m ||
+                    x.StartHour >= 24m ||
+                    x.EndHour < 0m ||
+                    x.EndHour >= 24m ||
+                    x.EndDayOffset is < 0 or > 1 ||
+                    IntervalHours(x) <= 0m ||
+                    IntervalHours(x) > 24m ||
+                    (x.EndDayOffset == 0 && x.EndHour <= x.StartHour)))
+            {
+                throw new ArgumentException(
+                    "Working intervals must be positive, no longer than 24 hours, and use a valid end-day offset.");
+            }
+
+            if (intervals.Count > 1 && intervals.Any(x => x.EndDayOffset == 1))
+            {
+                throw new ArgumentException(
+                    "An overnight interval must be the only interval defined for that day.");
+            }
+
+            for (int index = 1; index < intervals.Count; index++)
+            {
+                if (intervals[index].StartHour < intervals[index - 1].EndHour)
+                {
+                    throw new ArgumentException(
+                        "Working intervals on the same day cannot overlap.");
+                }
+            }
+        }
+    }
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
