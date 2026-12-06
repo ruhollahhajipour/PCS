@@ -17,6 +17,27 @@ public sealed class CalendarWorkingTimeCalculator
     private readonly Dictionary<Guid, TimeZoneInfo> _timeZones = [];
     private readonly Dictionary<(Guid CalendarId, DateOnly Date), IReadOnlyList<WorkingInterval>> _intervalCache = [];
 
+    public DateTimeOffset GetFirstWorkingInstant(
+        ProjectCalendar calendar,
+        DateOnly startDate)
+    {
+        ArgumentNullException.ThrowIfNull(calendar);
+
+        for (int dayOffset = 0; dayOffset < MaxSearchDays; dayOffset++)
+        {
+            IReadOnlyList<WorkingInterval> intervals = GetIntervals(calendar, startDate);
+            if (intervals.Count > 0)
+            {
+                return intervals[0].Start;
+            }
+
+            startDate = startDate.AddDays(1);
+        }
+
+        throw new InvalidOperationException(
+            $"Calendar '{calendar.Name}' has no working time within the supported search horizon.");
+    }
+
     public DateTimeOffset NormalizeToNextWorkingTime(
         ProjectCalendar calendar,
         DateTimeOffset instant)
@@ -279,6 +300,16 @@ public sealed class CalendarWorkingTimeCalculator
 
         throw new InvalidOperationException(
             $"Calendar '{calendar.Name}' exceeded the supported search horizon while calculating working time.");
+    }
+
+    public decimal GetSignedWorkingMinutesBetween(
+        ProjectCalendar calendar,
+        DateTimeOffset start,
+        DateTimeOffset finish)
+    {
+        return finish >= start
+            ? GetWorkingMinutesBetween(calendar, start, finish)
+            : -GetWorkingMinutesBetween(calendar, finish, start);
     }
 
     private IReadOnlyList<WorkingInterval> GetIntervals(
