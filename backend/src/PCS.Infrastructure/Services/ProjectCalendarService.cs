@@ -82,7 +82,7 @@ public sealed class ProjectCalendarService : IProjectCalendarService
 
         ApplyLegacyWorkingWeek(calendar, request.Days);
         _dbContext.ProjectCalendars.Add(calendar);
-        AddCalendarDays(calendar.Id, request.Days);
+        AddCalendarDays(calendar, request.Days);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -147,7 +147,7 @@ public sealed class ProjectCalendarService : IProjectCalendarService
         // Physical replacement avoids collisions with the unique weekday/date index.
         _dbContext.ProjectCalendarDays.RemoveRange(calendar.Days);
         calendar.Days.Clear();
-        AddCalendarDays(calendar.Id, request.Days);
+        AddCalendarDays(calendar, request.Days);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -275,14 +275,17 @@ public sealed class ProjectCalendarService : IProjectCalendarService
             cancellationToken);
     }
 
-    private void AddCalendarDays(Guid calendarId, IEnumerable<ProjectCalendarDayDto> days)
+    private static void AddCalendarDays(
+        ProjectCalendar calendar,
+        IEnumerable<ProjectCalendarDayDto> days)
     {
         foreach (var day in days)
         {
-            _dbContext.ProjectCalendarDays.Add(new ProjectCalendarDay
+            calendar.Days.Add(new ProjectCalendarDay
             {
                 Id = Guid.NewGuid(),
-                CalendarId = calendarId,
+                CalendarId = calendar.Id,
+                Calendar = calendar,
                 DayOfWeek = day.DayOfWeek,
                 ExceptionDate = day.ExceptionDate,
                 IsWorkingDay = day.IsWorkingDay,
@@ -426,6 +429,11 @@ public sealed class ProjectCalendarService : IProjectCalendarService
         {
             throw new ArgumentException(
                 "A calendar must define each recurring weekday exactly once (Sunday=0 through Saturday=6).");
+        }
+
+        if (weekly.All(x => !x.IsWorkingDay))
+        {
+            throw new ArgumentException("A project calendar must contain at least one working weekday.");
         }
 
         var exceptions = request.Days.Where(x => x.ExceptionDate.HasValue).ToList();
