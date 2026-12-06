@@ -372,13 +372,13 @@ public sealed class ProjectCalendarService : IProjectCalendarService
             cancellationToken);
     }
 
-    private static void AddCalendarDays(
+    private void AddCalendarDays(
         ProjectCalendar calendar,
         IEnumerable<ProjectCalendarDayDto> days)
     {
         foreach (var day in days)
         {
-            calendar.Days.Add(new ProjectCalendarDay
+            var entity = new ProjectCalendarDay
             {
                 Id = Guid.NewGuid(),
                 CalendarId = calendar.Id,
@@ -390,7 +390,13 @@ public sealed class ProjectCalendarService : IProjectCalendarService
                 IntervalsJson = JsonSerializer.Serialize(
                     day.IsWorkingDay ? day.Intervals : [],
                     JsonOptions)
-            });
+            };
+
+            // The parent is already tracked during UpdateAsync. Explicitly
+            // adding the dependent prevents EF from treating a client-generated
+            // GUID key as an existing row during navigation fix-up.
+            _dbContext.ProjectCalendarDays.Add(entity);
+            calendar.Days.Add(entity);
         }
     }
 
