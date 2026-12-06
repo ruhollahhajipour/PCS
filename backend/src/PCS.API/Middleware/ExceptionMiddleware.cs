@@ -72,9 +72,21 @@ public sealed class ExceptionMiddleware
                 if (ex is DbUpdateConcurrencyException concurrency)
                 {
                     string entries = string.Join(
-                        ", ",
+                        " | ",
                         concurrency.Entries.Select(entry =>
-                            $"{entry.Metadata.ClrType.Name}:{entry.State}"));
+                        {
+                            string key = string.Join(
+                                ",",
+                                entry.Properties
+                                    .Where(property => property.Metadata.IsPrimaryKey())
+                                    .Select(property => $"{property.Metadata.Name}={property.CurrentValue}"));
+                            string concurrencyValues = string.Join(
+                                ",",
+                                entry.Properties
+                                    .Where(property => property.Metadata.IsConcurrencyToken)
+                                    .Select(property => $"{property.Metadata.Name}:original={property.OriginalValue},current={property.CurrentValue}"));
+                            return $"{entry.Metadata.ClrType.Name}:{entry.State}:key={key}:tokens={concurrencyValues}";
+                        }));
                     diagnostic += $"{Environment.NewLine}Entries: {entries}";
                 }
 
