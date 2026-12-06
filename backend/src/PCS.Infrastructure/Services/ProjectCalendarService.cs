@@ -103,7 +103,6 @@ public sealed class ProjectCalendarService : IProjectCalendarService
             cancellationToken);
 
         var calendar = await _dbContext.ProjectCalendars
-            .Include(x => x.Days)
             .SingleOrDefaultAsync(
                 x => x.Id == calendarId && x.ProjectId == projectId,
                 cancellationToken);
@@ -145,14 +144,13 @@ public sealed class ProjectCalendarService : IProjectCalendarService
 
         // Calendar day rows are configuration, not transactional history.
         // Physical replacement avoids collisions with the unique weekday/date index.
-        var existingDays = calendar.Days.ToList();
-        _dbContext.ProjectCalendarDays.RemoveRange(existingDays);
+        // ExecuteDelete avoids relationship fix-up reattaching removed
+        // required dependents as Modified entities during collection clearing.
+        // The delete and replacement inserts remain in one transaction.
+        await _dbContext.ProjectCalendarDays
+            .Where(x => x.CalendarId == calendarId)
+            .ExecuteDeleteAsync(cancellationToken);
 
-        // Delete the old unique weekday/date keys before inserting their
-        // replacements. Both operations remain inside the same transaction.
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        calendar.Days.Clear();
         AddCalendarDays(calendar, request.Days);
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
