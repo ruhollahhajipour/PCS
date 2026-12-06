@@ -283,6 +283,9 @@ public class PmsGanttService : IPmsGanttService
                         WbsNodeId =
                             x.WbsNodeId,
 
+                        CalendarId =
+                            x.CalendarId,
+
                         WbsCode =
                             x.WbsNode?.Code,
 
