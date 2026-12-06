@@ -89,11 +89,26 @@ public class GanttActivityDto
 
     public int LateFinish { get; set; }
 
+    /// <summary>Calendar-aware CPM dates, expressed in UTC.</summary>
+    public DateTimeOffset? EarlyStartAt { get; set; }
+
+    public DateTimeOffset? EarlyFinishAt { get; set; }
+
+    public DateTimeOffset? LateStartAt { get; set; }
+
+    public DateTimeOffset? LateFinishAt { get; set; }
+
     public int TotalFloat { get; set; }
 
     public int FreeFloat { get; set; }
 
     public int DrivingFloat { get; set; }
+
+    public long TotalFloatWorkingMinutes { get; set; }
+
+    public long FreeFloatWorkingMinutes { get; set; }
+
+    public long DrivingFloatWorkingMinutes { get; set; }
 
     // Kept for compatibility with the current Gantt.
     public int Float { get; set; }
