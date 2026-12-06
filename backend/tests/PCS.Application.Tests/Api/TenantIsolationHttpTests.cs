@@ -262,7 +262,7 @@ public sealed class TenantIsolationHttpTests
         string updateBody = await update.Content.ReadAsStringAsync();
         Assert.True(
             update.StatusCode == HttpStatusCode.OK,
-            $"Calendar update failed with {(int)update.StatusCode}: {updateBody}{Environment.NewLine}Server error: {CapturingLoggerProvider.LastError}");
+            $"Calendar update failed with {(int)update.StatusCode}: {updateBody}");
 
         var secondRequest = new SaveProjectCalendarDto
         {
