@@ -75,7 +75,7 @@ public sealed class PcsApiFactory : WebApplicationFactory<Program>
         builder.ConfigureLogging(logging =>
         {
             logging.ClearProviders();
-            logging.AddConsole();
+            logging.AddProvider(new CapturingLoggerProvider());
         });
 
         builder.ConfigureServices(services =>
@@ -178,6 +178,37 @@ public sealed class PcsApiFactory : WebApplicationFactory<Program>
         catch (IOException)
         {
             // A leftover temp file is harmless.
+        }
+    }
+}
+
+public sealed class CapturingLoggerProvider : ILoggerProvider
+{
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<string> Errors = new();
+
+    public static string? LastError => Errors.TryPeek(out string? error) ? error : null;
+
+    public ILogger CreateLogger(string categoryName) => new CapturingLogger(categoryName);
+
+    public void Dispose() { }
+
+    private sealed class CapturingLogger(string categoryName) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+            {
+                Errors.Enqueue($"{categoryName}: {formatter(state, exception)}{Environment.NewLine}{exception}");
+                while (Errors.Count > 20 && Errors.TryDequeue(out _)) { }
+            }
         }
     }
 }
