@@ -8,6 +8,13 @@ public class CpmResultDto
     // Total project duration based on CPM calculation
     public int ProjectDuration { get; set; }
 
+    /// <summary>Project schedule anchor and finish instants, expressed in UTC.</summary>
+    public DateTimeOffset? ProjectStartAt { get; set; }
+
+    public DateTimeOffset? ProjectFinishAt { get; set; }
+
+    public long ProjectDurationWorkingMinutes { get; set; }
+
 
     public int TotalActivities { get; set; }
 
@@ -55,6 +62,15 @@ public class CpmActivityDto
 
     public int LateFinish { get; set; }
 
+    /// <summary>Calendar-aware CPM dates, expressed in UTC.</summary>
+    public DateTimeOffset? EarlyStartAt { get; set; }
+
+    public DateTimeOffset? EarlyFinishAt { get; set; }
+
+    public DateTimeOffset? LateStartAt { get; set; }
+
+    public DateTimeOffset? LateFinishAt { get; set; }
+
 
     // Float
 
@@ -62,6 +78,12 @@ public class CpmActivityDto
 
     public int FreeFloat { get; set; }
 
+    /// <summary>Exact float values measured in the activity calendar's working minutes.</summary>
+    public long TotalFloatWorkingMinutes { get; set; }
+
+    public long FreeFloatWorkingMinutes { get; set; }
+
+    public long DrivingFloatWorkingMinutes { get; set; }
 
     public bool IsCritical { get; set; }
 }
