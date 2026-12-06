@@ -63,12 +63,6 @@ public class ProjectCalendarConfiguration
         // Index
         // ==========================================
 
-        builder.HasAlternateKey(x => new
-        {
-            x.ProjectId,
-            x.Id
-        });
-
         builder.HasIndex(x => new
         {
             x.ProjectId,
