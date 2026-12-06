@@ -25,6 +25,7 @@ public sealed class UninstallerServiceTests
             Assert.True(File.Exists(fixture.BackupFile));
             Assert.True(File.Exists(fixture.ImportFile));
             Assert.True(File.Exists(fixture.ExportFile));
+            Assert.True(File.Exists(Path.Combine(fixture.RecoveryBackupDirectory, "snapshot.db")));
             Assert.False(StartupEntryExists(fixture.Context.ProductName));
             Assert.True(Directory.Exists(fixture.Context.InstallPath));
         }
@@ -32,6 +33,7 @@ public sealed class UninstallerServiceTests
         {
             RemoveStartupEntry(fixture.Context.ProductName);
             DeleteTestDirectory(fixture.Context.InstallPath);
+            DeleteTestDirectory(fixture.RecoveryBackupDirectory);
         }
     }
 
@@ -52,6 +54,7 @@ public sealed class UninstallerServiceTests
             Assert.False(File.Exists(fixture.BackupFile));
             Assert.False(File.Exists(fixture.ImportFile));
             Assert.False(File.Exists(fixture.ExportFile));
+            Assert.False(Directory.Exists(fixture.RecoveryBackupDirectory));
             Assert.False(StartupEntryExists(fixture.Context.ProductName));
             Assert.False(Directory.Exists(fixture.Context.InstallPath));
         }
@@ -62,7 +65,7 @@ public sealed class UninstallerServiceTests
         }
     }
 
-    private static (InstallerContext Context, string DatabaseFile, string BackupFile, string ImportFile, string ExportFile) CreateFixture()
+    private static (InstallerContext Context, string DatabaseFile, string BackupFile, string ImportFile, string ExportFile, string RecoveryBackupDirectory) CreateFixture()
     {
         var root = Path.Combine(
             Path.GetTempPath(),
@@ -86,8 +89,12 @@ public sealed class UninstallerServiceTests
         var backupFile = CreateFile(context.BackupPath, "PCS-backup.db");
         var importFile = CreateFile(context.ImportPath, "source.xlsx");
         var exportFile = CreateFile(context.ExportPath, "report.xlsx");
+        var recoveryBackupDirectory = Path.Combine(
+            Directory.GetParent(context.InstallPath)!.FullName,
+            $"{Path.GetFileName(context.InstallPath)}-UpgradeBackups");
+        CreateFile(recoveryBackupDirectory, "snapshot.db");
 
-        return (context, databaseFile, backupFile, importFile, exportFile);
+        return (context, databaseFile, backupFile, importFile, exportFile, recoveryBackupDirectory);
     }
 
     private static string CreateFile(string directory, string fileName)
