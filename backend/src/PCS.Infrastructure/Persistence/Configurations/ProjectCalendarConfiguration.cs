@@ -28,6 +28,11 @@ public class ProjectCalendarConfiguration
         builder.Property(x => x.Description)
             .HasMaxLength(500);
 
+        builder.Property(x => x.TimeZoneId)
+            .HasMaxLength(100)
+            .IsRequired()
+            .HasDefaultValue("UTC");
+
 
 
         // ==========================================
