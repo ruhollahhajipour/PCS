@@ -239,6 +239,22 @@ public sealed class UpgradeBackupService
         string? pcsConnection = pcsConfig.RootElement.TryGetProperty("ConnectionString", out JsonElement connectionElement)
             ? connectionElement.GetString()
             : null;
+        string? installedProduct = pcsConfig.RootElement
+            .TryGetProperty("Installation", out JsonElement installationElement) &&
+            installationElement.TryGetProperty("Product", out JsonElement productElement)
+                ? productElement.GetString()
+                : null;
+
+        bool hasApplicationBinary =
+            File.Exists(Path.Combine(context.BackendPath, "PCS.API.exe")) ||
+            File.Exists(context.LauncherPath);
+
+        if (!string.Equals(installedProduct, context.ProductName, StringComparison.OrdinalIgnoreCase) ||
+            !hasApplicationBinary)
+        {
+            throw new InvalidOperationException(
+                "The selected directory could not be verified as the existing PCS installation. Upgrade was stopped.");
+        }
 
         using JsonDocument appSettings = JsonDocument.Parse(File.ReadAllText(appSettingsPath));
         string? appProvider = appSettings.RootElement
