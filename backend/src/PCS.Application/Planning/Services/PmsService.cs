@@ -484,7 +484,6 @@ var activityDtos =
                 Id = activity.Id,
                 WbsNodeId = activity.WbsNodeId,
                 CalendarId = activity.CalendarId,
-                CalendarId = activity.CalendarId,
                 Code = activity.Code,
                 Name = activity.Name,
                 WbsCode = x.WbsCode,
@@ -724,6 +723,9 @@ await _unitOfWork
 
                         WbsNodeId =
                             x.WbsNodeId,
+
+                        CalendarId =
+                            x.CalendarId,
 
 
 
@@ -1290,6 +1292,9 @@ await _unitOfWork
 
                     WbsNodeId =
                         x.WbsNodeId,
+
+                    CalendarId =
+                        x.CalendarId,
 
 
                     WbsName =
