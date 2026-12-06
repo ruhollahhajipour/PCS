@@ -143,8 +143,8 @@ public sealed class ProjectCalendarService : IProjectCalendarService
         calendar.IsDefault = request.IsDefault;
         ApplyLegacyWorkingWeek(calendar, request.Days);
 
-        // Calendar day rows are configuration, not transactional history.
-        // Physical replacement avoids collisions with the unique weekday/date index.
+        // Preserve previous calendar definitions as audit history while
+        // filtered unique indexes allow their active replacements.
         DateTime now = DateTime.UtcNow;
         foreach (var existingDay in calendar.Days)
         {
