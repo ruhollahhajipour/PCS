@@ -71,6 +71,7 @@ public class UninstallerService
             DeleteFolder(context.BackupPath);
             DeleteFolder(context.ImportPath);
             DeleteFolder(context.ExportPath);
+            DeleteFolder(GetUpgradeRecoveryBackupPath(context.InstallPath));
         }
 
 
@@ -118,6 +119,24 @@ public class UninstallerService
             "delete PCS.API.Service");
     }
 
+
+
+    private static string GetUpgradeRecoveryBackupPath(string installPath)
+    {
+        string normalizedInstallPath = Path.TrimEndingDirectorySeparator(
+            Path.GetFullPath(installPath));
+        DirectoryInfo? parent = Directory.GetParent(normalizedInstallPath);
+
+        if (parent is null)
+        {
+            throw new InvalidOperationException(
+                "The PCS installation path has no parent directory.");
+        }
+
+        return Path.Combine(
+            parent.FullName,
+            $"{Path.GetFileName(normalizedInstallPath)}-UpgradeBackups");
+    }
 
 
     private static void DeleteFolder(
