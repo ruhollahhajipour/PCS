@@ -170,6 +170,15 @@ public class PCSDbContext : DbContext
     public DbSet<ProjectCalendarDay> ProjectCalendarDays
         => Set<ProjectCalendarDay>();
 
+    public DbSet<ProjectScheduleRun> ProjectScheduleRuns
+        => Set<ProjectScheduleRun>();
+
+    public DbSet<ProjectScheduleRunCalendar> ProjectScheduleRunCalendars
+        => Set<ProjectScheduleRunCalendar>();
+
+    public DbSet<ProjectScheduleActivity> ProjectScheduleActivities
+        => Set<ProjectScheduleActivity>();
+
     public DbSet<ProgressEntry> ProgressEntries
         => Set<ProgressEntry>();
 
@@ -337,6 +346,24 @@ public class PCSDbContext : DbContext
                 IsGlobalTenantScope ||
                 (CurrentCompanyId.HasValue &&
                  x.Calendar.Project.CompanyId == CurrentCompanyId));
+
+        modelBuilder.Entity<ProjectScheduleRun>()
+            .HasQueryFilter("PCS.Tenant", x =>
+                IsGlobalTenantScope ||
+                (CurrentCompanyId.HasValue &&
+                 x.Project.CompanyId == CurrentCompanyId));
+
+        modelBuilder.Entity<ProjectScheduleRunCalendar>()
+            .HasQueryFilter("PCS.Tenant", x =>
+                IsGlobalTenantScope ||
+                (CurrentCompanyId.HasValue &&
+                 x.ProjectScheduleRun.Project.CompanyId == CurrentCompanyId));
+
+        modelBuilder.Entity<ProjectScheduleActivity>()
+            .HasQueryFilter("PCS.Tenant", x =>
+                IsGlobalTenantScope ||
+                (CurrentCompanyId.HasValue &&
+                 x.ProjectScheduleRun.Project.CompanyId == CurrentCompanyId));
 
         modelBuilder.Entity<ProgressEntry>()
             .HasQueryFilter("PCS.Tenant", x =>
