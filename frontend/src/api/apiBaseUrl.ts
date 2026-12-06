@@ -2,10 +2,12 @@
  * Resolves the API base URL for the current build.
  *
  * - Development: VITE_API_URL if set, otherwise the same-origin "/api" proxy.
- * - Production must be explicit, so a Vercel build can never silently call itself:
- *   - "/api"  : same-origin. Used by the Windows on-premise installer, where
- *               PCS.API serves the SPA and the API from one origin (HTTP or HTTPS).
- *   - absolute HTTPS URL ending in "/api": used by the cloud deployment.
+ * - Production without configuration: use same-origin "/api" so the UI can
+ *   render in a frontend-only preview. Login must remain disabled until a real
+ *   backend URL is configured.
+ * - Production with configuration:
+ *   - "/api": same-origin API used by the Windows on-premise installer.
+ *   - absolute HTTPS URL ending in "/api": API URL used by cloud deployments.
  */
 export function resolveApiBaseUrl(
   configured: string | undefined,
@@ -14,13 +16,6 @@ export function resolveApiBaseUrl(
   const value = configured?.trim();
 
   if (!value) {
-    if (isProduction) {
-      throw new Error(
-        "VITE_API_URL must be configured for production builds. " +
-          "Use /api for the on-premise installer or an absolute HTTPS URL ending in /api for cloud."
-      );
-    }
-
     return "/api";
   }
 

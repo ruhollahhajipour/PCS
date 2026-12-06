@@ -7,9 +7,10 @@ describe("resolveApiBaseUrl", () => {
     expect(resolveApiBaseUrl("  ", false)).toBe("/api");
   });
 
-  it("requires explicit configuration in production", () => {
-    expect(() => resolveApiBaseUrl(undefined, true)).toThrow(/must be configured/);
-    expect(() => resolveApiBaseUrl("", true)).toThrow(/must be configured/);
+  it("falls back to /api in production when no backend URL is configured", () => {
+    expect(resolveApiBaseUrl(undefined, true)).toBe("/api");
+    expect(resolveApiBaseUrl("", true)).toBe("/api");
+    expect(resolveApiBaseUrl("  ", true)).toBe("/api");
   });
 
   it("accepts the same-origin /api path for the on-premise installer", () => {
