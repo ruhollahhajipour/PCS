@@ -134,7 +134,7 @@ public sealed class CalendarWorkingTimeCalculatorTests
     public void Constructor_RejectsMissingRecurringWeekdayDefinitions()
     {
         var calendar = CreateCalendar();
-        calendar.Days.RemoveAt(0);
+        calendar.Days.Remove(calendar.Days.First());
 
         Assert.Throws<ArgumentException>(() => new CalendarWorkingTimeCalculator(calendar));
     }
