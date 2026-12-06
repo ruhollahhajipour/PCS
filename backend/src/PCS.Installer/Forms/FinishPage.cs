@@ -35,17 +35,61 @@ public class FinishPage
 
     private string GetPageTitle()
     {
-        return context.InstallationCompleted
-            ? "Installation Completed"
-            : "Installation Failed";
+        if (!context.InstallationCompleted)
+        {
+            return "Operation Failed";
+        }
+
+        return context.Mode switch
+        {
+            InstallationMode.Uninstall => "Uninstallation Completed",
+            InstallationMode.Upgrade => "Upgrade Completed",
+            InstallationMode.Repair => "Repair Completed",
+            _ => "Installation Completed"
+        };
     }
 
 
     private string GetPageDescription()
     {
-        return context.InstallationCompleted
-            ? "PCS is ready to use."
-            : "PCS installation could not be completed.";
+        if (!context.InstallationCompleted)
+        {
+            return "The requested PCS operation could not be completed.";
+        }
+
+        return context.Mode switch
+        {
+            InstallationMode.Uninstall => "PCS has been removed. User data retention followed your selection.",
+            InstallationMode.Upgrade => "PCS has been upgraded successfully.",
+            InstallationMode.Repair => "PCS repair completed successfully.",
+            _ => "PCS is ready to use."
+        };
+    }
+
+
+    private string GetSuccessMessage()
+    {
+        return context.Mode switch
+        {
+            InstallationMode.Uninstall => "PCS has been uninstalled successfully.",
+            InstallationMode.Upgrade => "PCS has been upgraded successfully.",
+            InstallationMode.Repair => "PCS has been repaired successfully.",
+            _ => "PCS has been installed successfully."
+        };
+    }
+
+
+    private string GetSuccessDetail()
+    {
+        return context.Mode switch
+        {
+            InstallationMode.Uninstall => context.RemoveUserDataOnUninstall
+                ? "PCS application files and the selected user data have been removed."
+                : "PCS application files have been removed. Database, backups, imports and exports were preserved.",
+            InstallationMode.Upgrade => "The new PCS version is installed. The pre-upgrade recovery snapshot has been retained.",
+            InstallationMode.Repair => "The PCS application files have been repaired.",
+            _ => "The installation process has completed successfully. You can now close this wizard and start using PCS."
+        };
     }
 
 
@@ -137,8 +181,8 @@ public class FinishPage
             {
                 Text =
                     success
-                        ? "PCS has been installed successfully."
-                        : "PCS installation failed.",
+                        ? GetSuccessMessage()
+                        : "The PCS operation failed.",
 
                 Location =
                     new Point(
@@ -170,10 +214,8 @@ public class FinishPage
             {
                 Text =
                     success
-                        ? "The installation process has completed successfully. " +
-                          "You can now close this wizard and start using PCS."
-                        : "The installation process could not be completed. " +
-                          "Please review the installation log for more information.",
+                        ? GetSuccessDetail()
+                        : "The requested operation could not be completed. Please review the installation log for more information.",
 
                 Location =
                     new Point(
@@ -200,7 +242,7 @@ public class FinishPage
         // INSTALLATION LOCATION
         // =========================================================
 
-        if (success)
+        if (success && context.Mode != InstallationMode.Uninstall)
         {
             Label locationTitle =
                 new Label
@@ -446,8 +488,13 @@ public class FinishPage
             Label readyLabel =
                 new Label
                 {
-                    Text =
-                        "✓  PCS is ready. Click Finish to close the installer.",
+                    Text = context.Mode == InstallationMode.Uninstall
+                        ? "✓  PCS was removed. Click Finish to close the installer."
+                        : context.Mode == InstallationMode.Upgrade
+                            ? "✓  PCS was upgraded. Click Finish to close the installer."
+                            : context.Mode == InstallationMode.Repair
+                                ? "✓  PCS repair completed. Click Finish to close the installer."
+                                : "✓  PCS is ready. Click Finish to close the installer.",
 
                     Location =
                         new Point(
