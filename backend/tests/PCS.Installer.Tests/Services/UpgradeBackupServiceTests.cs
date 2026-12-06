@@ -77,11 +77,13 @@ public sealed class UpgradeBackupServiceTests
             Assert.Equal("old-launcher", File.ReadAllText(Path.Combine(launcherPath, "PCS.Launcher.exe")));
             Assert.Equal("old-config", File.ReadAllText(Path.Combine(configPath, "appsettings.json")));
 
-            using var restoredDatabase = new SqliteConnection($"Data Source={databasePath}");
-            restoredDatabase.Open();
-            using var countCommand = restoredDatabase.CreateCommand();
-            countCommand.CommandText = "SELECT COUNT(*) FROM Probe;";
-            Assert.Equal(1L, (long)countCommand.ExecuteScalar()!);
+            using (var restoredDatabase = new SqliteConnection($"Data Source={databasePath}"))
+            {
+                restoredDatabase.Open();
+                using var countCommand = restoredDatabase.CreateCommand();
+                countCommand.CommandText = "SELECT COUNT(*) FROM Probe;";
+                Assert.Equal(1L, (long)countCommand.ExecuteScalar()!);
+            }
         }
         finally
         {
