@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -9,11 +10,34 @@ using PCS.Application.Identity.Interfaces;
 using PCS.Infrastructure.Persistence;
 using PCS.Infrastructure.Services.Identity;
 using PCS.API.Middleware;
+using PCS.API.Security;
 
 namespace PCS.Application.Tests.Security;
 
 public sealed class TenantContextMiddlewareTests
 {
+    [Fact]
+    public void Current_tenant_does_not_trust_jwt_claims_without_middleware_context()
+    {
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new Claim("company_id", Guid.NewGuid().ToString()),
+            new Claim("platform_admin", "true")
+        };
+        var httpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"))
+        };
+        var accessor = new HttpContextAccessor { HttpContext = httpContext };
+        var currentTenant = new CurrentTenant(accessor);
+
+        Assert.Null(currentTenant.UserId);
+        Assert.Null(currentTenant.CompanyId);
+        Assert.False(currentTenant.IsPlatformAdmin);
+        Assert.False(currentTenant.IsGlobalScope);
+    }
+
     [Fact]
     public async Task Soft_deleted_user_is_rejected_even_with_active_membership()
     {
