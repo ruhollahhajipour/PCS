@@ -41,7 +41,7 @@ public sealed class ProjectCalendarDayConfiguration
             x.DayOfWeek
         })
             .IsUnique()
-            .HasFilter("[DayOfWeek] IS NOT NULL");
+            .HasFilter("[IsDeleted] = 0 AND [DayOfWeek] IS NOT NULL");
 
         builder.HasIndex(x => new
         {
@@ -49,6 +49,6 @@ public sealed class ProjectCalendarDayConfiguration
             x.ExceptionDate
         })
             .IsUnique()
-            .HasFilter("[ExceptionDate] IS NOT NULL");
+            .HasFilter("[IsDeleted] = 0 AND [ExceptionDate] IS NOT NULL");
     }
 }
