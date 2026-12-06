@@ -127,6 +127,8 @@ services.AddScoped<
             ICpmScheduler,
             CpmScheduler>();
 
+        services.AddScoped<CalendarWorkingTimeCalculator>();
+
 
         services.AddScoped<
             IPmsGanttService,
