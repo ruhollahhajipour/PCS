@@ -11,7 +11,8 @@ public interface IJwtService
         string passwordHash,
         Guid? companyId,
         IEnumerable<string> roles,
-        IEnumerable<string> permissions);
+        IEnumerable<string> permissions) =>
+        CreateSecurityStamp(userId, passwordHash);
 
     string GenerateToken(
         Guid userId,
