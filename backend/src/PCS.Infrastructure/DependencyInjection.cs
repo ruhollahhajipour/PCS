@@ -72,6 +72,10 @@ public static class DependencyInjection
             IActivityRelationshipRepository,
             ActivityRelationshipRepository>();
 
+        services.AddScoped<
+            IProjectCalendarService,
+            ProjectCalendarService>();
+
 
         // ==========================
         // Persistence

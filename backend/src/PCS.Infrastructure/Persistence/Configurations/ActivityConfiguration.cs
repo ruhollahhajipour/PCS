@@ -75,6 +75,12 @@ public class ActivityConfiguration : IEntityTypeConfiguration<Activity>
             .HasForeignKey(x => x.WbsNodeId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // ProjectCalendarService validates project ownership before assigning
+        // CalendarId. The FK guarantees the referenced calendar exists.
+        builder.HasOne(x => x.Calendar)
+            .WithMany(x => x.Activities)
+            .HasForeignKey(x => x.CalendarId)
+            .OnDelete(DeleteBehavior.Restrict);
 
 
         // ==========================================
@@ -87,5 +93,7 @@ public class ActivityConfiguration : IEntityTypeConfiguration<Activity>
             x.Code
         })
         .IsUnique();
+
+        builder.HasIndex(x => x.CalendarId);
     }
 }

@@ -31,7 +31,7 @@ internal static class AuditTrailBuilder
             "User", "Role", "RolePermission", "UserRole", "CompanyUser", "CompanyAdminRequest",
             "License", "LicenseModule",
             "WbsNode", "Activity", "ActivityRelationship",
-            "ProjectBaseline", "ProjectCalendar", "ProgressEntry",
+            "ProjectBaseline", "ProjectCalendar", "ProjectCalendarDay", "ProgressEntry",
             "Document", "DocumentFolder", "DocumentVersion",
             "CostItem"
         };
@@ -276,7 +276,7 @@ internal static class AuditTrailBuilder
                 or "CompanyUser" or "CompanyAdminRequest" => "Security",
             "License" or "LicenseModule" => "Licensing",
             "WbsNode" or "Activity" or "ActivityRelationship" or "ProjectBaseline"
-                or "ProjectCalendar" or "ProgressEntry" => "Planning",
+                or "ProjectCalendar" or "ProjectCalendarDay" or "ProgressEntry" => "Planning",
             "Document" or "DocumentFolder" or "DocumentVersion" => "Documents",
             "CostItem" => "Cost",
             "Project" => "Projects",

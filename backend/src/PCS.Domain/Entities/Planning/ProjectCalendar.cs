@@ -23,6 +23,12 @@ public class ProjectCalendar : AuditableEntity
 
     public string? Description { get; set; }
 
+    /// <summary>
+    /// IANA or Windows time-zone identifier used for calendar working intervals.
+    /// Defaults to UTC until the project calendar is explicitly configured.
+    /// </summary>
+    public string TimeZoneId { get; set; } = "UTC";
+
 
     // ==========================================
     // Working Time
@@ -73,4 +79,10 @@ public class ProjectCalendar : AuditableEntity
     // ==========================================
 
     public Project Project { get; set; } = null!;
+
+    public ICollection<ProjectCalendarDay> Days { get; set; }
+        = new List<ProjectCalendarDay>();
+
+    public ICollection<Activity> Activities { get; set; }
+        = new List<Activity>();
 }
