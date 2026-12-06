@@ -128,7 +128,9 @@ public class SummaryPage : InstallerPageBase
 
         AddCardTitle(
             locationCard,
-            "Installation Location");
+            context.Mode == InstallationMode.Uninstall
+                ? "Existing PCS Installation"
+                : "Installation Location");
 
         installPathValue =
             AddValueLabel(
@@ -190,7 +192,7 @@ public class SummaryPage : InstallerPageBase
         bool isUninstall = context.Mode == InstallationMode.Uninstall;
         editionCard.Visible = !isUninstall;
         installationCard.Visible = !isUninstall;
-        locationCard.Visible = !isUninstall;
+        locationCard.Visible = true;
         databaseCard.Visible = !isUninstall;
 
 
@@ -256,8 +258,8 @@ public class SummaryPage : InstallerPageBase
             {
                 Text = isUninstall
                     ? context.RemoveUserDataOnUninstall
-                        ? "The application and all user data will be permanently deleted. Click Next to continue."
-                        : "The application will be removed. Database, backups (including upgrade recovery snapshots), imports and exports will be preserved."
+                        ? "PCS and all selected user data will be permanently deleted."
+                        : "PCS will be removed; database, backups and exchange files will be preserved."
                     : context.Mode == InstallationMode.Upgrade
                         ? "Ready to upgrade PCS. Click Next to begin."
                         : context.Mode == InstallationMode.Repair
