@@ -42,6 +42,11 @@ public sealed class CalendarAwareCpmService : ICalendarAwareCpmService
         var activities = await _activityRepository.GetProjectActivitiesAsync(projectId);
         var relationships = await _relationshipRepository.GetByProjectAsync(projectId);
         var calendars = await _calendarRepository.GetActiveProjectCalendarsAsync(projectId);
+        if (calendars.Count == 0)
+        {
+            throw new KeyNotFoundException(
+                "The project or its active calendars were not found in the current tenant.");
+        }
 
         return _engine.Schedule(
             projectId,
