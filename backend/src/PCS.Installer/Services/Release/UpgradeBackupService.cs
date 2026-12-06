@@ -30,7 +30,7 @@ public sealed class UpgradeBackupService
                 "Automatic upgrade snapshots currently support SQLite only.");
         }
 
-        string installPath = Path.GetFullPath(context.InstallPath);
+        string installPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(context.InstallPath));
         DirectoryInfo? parent = Directory.GetParent(installPath);
         if (parent is null)
         {
@@ -44,6 +44,12 @@ public sealed class UpgradeBackupService
             throw new FileNotFoundException(
                 "The existing SQLite database was not found. Upgrade was stopped before deployment.",
                 databasePath);
+        }
+
+        if ((File.GetAttributes(databasePath) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new IOException(
+                "The SQLite database is a reparse point. Upgrade was stopped to avoid backing up an unexpected file.");
         }
 
         string backupRoot = Path.Combine(
@@ -124,7 +130,7 @@ public sealed class UpgradeBackupService
                 "Automatic rollback currently supports SQLite only.");
         }
 
-        string installPath = Path.GetFullPath(context.InstallPath);
+        string installPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(context.InstallPath));
         string normalizedBackupRoot = Path.GetFullPath(backupRoot);
         string parentPath = Directory.GetParent(installPath)?.FullName
             ?? throw new InvalidOperationException(
