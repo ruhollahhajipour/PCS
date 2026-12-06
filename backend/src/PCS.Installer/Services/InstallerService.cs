@@ -37,9 +37,9 @@ public class InstallerService
          *      ↓
          * Directory
          *      ↓
-         * Database
-         *      ↓
          * API Deployment
+         *      ↓
+         * Database
          *      ↓
          * Configuration
          *      ↓
@@ -270,40 +270,43 @@ public class InstallerService
 
 
 
-    private async Task ExecuteRepairAsync(
+    private Task ExecuteRepairAsync(
         IProgress<string>? progress,
         IProgress<int>? percentage)
     {
-        progress?.Report(
-            "Starting repair...");
-
-
-        WriteLog(
-            "Executing repair pipeline.");
-
-
-        await installPipeline.ExecuteAsync(
-            context,
+        return ExecuteRecoverablePipelineAsync(
+            "repair",
             progress,
             percentage);
     }
 
 
+    private Task ExecuteUpgradeAsync(
+        IProgress<string>? progress,
+        IProgress<int>? percentage)
+    {
+        return ExecuteRecoverablePipelineAsync(
+            "upgrade",
+            progress,
+            percentage);
+    }
 
-    private async Task ExecuteUpgradeAsync(
+
+    private async Task ExecuteRecoverablePipelineAsync(
+        string operation,
         IProgress<string>? progress,
         IProgress<int>? percentage)
     {
         progress?.Report(
-            "Preparing a recoverable upgrade...");
+            $"Preparing a recoverable {operation}...");
 
-        // SQL Server backups require server-side paths and DBA permissions.
-        // Never start a migration when this installer cannot guarantee rollback.
+        // Both repair and upgrade apply EF migrations. Do not start either
+        // operation when this installer cannot guarantee database rollback.
         if (context.DatabaseType != DatabaseType.SQLite)
         {
             throw new NotSupportedException(
-                "Automated upgrade is currently available only for SQLite installations. " +
-                "For SQL Server, take and verify a DBA-managed backup before using a future SQL Server upgrade workflow. " +
+                $"Automated {operation} is currently available only for SQLite installations. " +
+                "For SQL Server, a DBA-managed backup and restore workflow is required. " +
                 "No SQL Server migration was started.");
         }
 
@@ -313,12 +316,12 @@ public class InstallerService
                 progress);
 
         WriteLog(
-            $"Upgrade recovery snapshot created: {backupDirectory}");
+            $"{operation} recovery snapshot created: {backupDirectory}");
 
         try
         {
             progress?.Report(
-                "Applying the new PCS version...");
+                $"Applying the PCS {operation} pipeline...");
 
             await installPipeline.ExecuteAsync(
                 context,
@@ -326,12 +329,12 @@ public class InstallerService
                 percentage);
 
             progress?.Report(
-                $"Upgrade completed. Recovery snapshot retained at: {backupDirectory}");
+                $"{operation} completed. Recovery snapshot retained at: {backupDirectory}");
         }
-        catch (Exception upgradeException)
+        catch (Exception operationException)
         {
             progress?.Report(
-                "Upgrade failed. Restoring the previous application and database...");
+                $"{operation} failed. Restoring the previous application and database...");
 
             try
             {
@@ -341,27 +344,26 @@ public class InstallerService
                     progress);
 
                 WriteLog(
-                    "Upgrade rollback completed successfully.");
+                    $"{operation} rollback completed successfully.");
             }
             catch (Exception rollbackException)
             {
                 WriteLog(
-                    $"CRITICAL: Upgrade rollback failed: {rollbackException}");
+                    $"CRITICAL: {operation} rollback failed: {rollbackException}");
 
                 throw new AggregateException(
-                    "PCS upgrade failed and automatic rollback was unsuccessful. " +
+                    $"PCS {operation} failed and automatic rollback was unsuccessful. " +
                     $"Recovery snapshot: {backupDirectory}",
-                    upgradeException,
+                    operationException,
                     rollbackException);
             }
 
             throw new InvalidOperationException(
-                "PCS upgrade failed. The previous application files and SQLite database were restored. " +
+                $"PCS {operation} failed. The previous application files and SQLite database were restored. " +
                 $"Recovery snapshot retained at: {backupDirectory}",
-                upgradeException);
+                operationException);
         }
     }
-
 
 
     private void ExecuteUninstall(
