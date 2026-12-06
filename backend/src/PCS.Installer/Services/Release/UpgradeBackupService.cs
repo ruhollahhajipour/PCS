@@ -31,6 +31,13 @@ public sealed class UpgradeBackupService
                 "Automatic upgrade snapshots currently support SQLite only.");
         }
 
+        if (string.IsNullOrWhiteSpace(context.InstallPath) ||
+            !Path.IsPathRooted(context.InstallPath))
+        {
+            throw new InvalidOperationException(
+                "The existing PCS installation path must be absolute. Repair/upgrade was stopped.");
+        }
+
         string installPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(context.InstallPath));
         DirectoryInfo? parent = Directory.GetParent(installPath);
         if (parent is null)
