@@ -126,7 +126,33 @@ public sealed class CalendarWorkingTimeCalculatorTests
 
         DateTimeOffset finish = calculator.AddWorkingDays(calendar, start, 1m);
 
-        Assert.Equal(LocalInstant(2026, 12, 7, 17, 0, 1), finish);
+        // Legacy calendars do not preserve split-shift breaks. Their
+        // WorkingHoursPerDay value is authoritative for duration arithmetic.
+        Assert.Equal(LocalInstant(2026, 12, 7, 16, 0, 1), finish);
+    }
+
+    [Fact]
+    public void SubtractWorkingMinutes_PreservesAnExactWorkingIntervalStartForZeroDuration()
+    {
+        var calendar = CreateCalendar();
+        var calculator = new CalendarWorkingTimeCalculator();
+        var start = LocalInstant(2026, 12, 7, 8, 0, 1);
+
+        DateTimeOffset result = calculator.SubtractWorkingMinutes(calendar, start, 0m);
+
+        Assert.Equal(start, result);
+    }
+
+    [Fact]
+    public void SubtractWorkingDays_TraversesSplitShiftsInReverse()
+    {
+        var calendar = CreateCalendar();
+        var calculator = new CalendarWorkingTimeCalculator();
+        var finish = LocalInstant(2026, 12, 7, 17, 0, 1);
+
+        DateTimeOffset start = calculator.SubtractWorkingDays(calendar, finish, 1m);
+
+        Assert.Equal(LocalInstant(2026, 12, 7, 8, 0, 1), start);
     }
 
     private static ProjectCalendar CreateCalendar(
