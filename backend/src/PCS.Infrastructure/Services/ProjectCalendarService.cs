@@ -145,10 +145,15 @@ public sealed class ProjectCalendarService : IProjectCalendarService
 
         // Calendar day rows are configuration, not transactional history.
         // Physical replacement avoids collisions with the unique weekday/date index.
-        _dbContext.ProjectCalendarDays.RemoveRange(calendar.Days);
+        var existingDays = calendar.Days.ToList();
+        _dbContext.ProjectCalendarDays.RemoveRange(existingDays);
         calendar.Days.Clear();
-        AddCalendarDays(calendar, request.Days);
 
+        // Delete the old unique weekday/date keys before inserting their
+        // replacements. Both operations remain inside the same transaction.
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        AddCalendarDays(calendar, request.Days);
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
