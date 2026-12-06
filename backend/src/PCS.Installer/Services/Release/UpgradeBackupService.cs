@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
 using PCS.Installer.Models;
 
 namespace PCS.Installer.Services.Release;
@@ -39,6 +40,8 @@ public sealed class UpgradeBackupService
         }
 
         string databasePath = GetSqliteDatabasePath(context);
+        ValidateExistingSqliteConfiguration(context, databasePath);
+
         if (!File.Exists(databasePath))
         {
             throw new FileNotFoundException(
@@ -210,6 +213,86 @@ public sealed class UpgradeBackupService
         }
 
         progress?.Report("Previous application files and SQLite database restored.");
+    }
+
+    private static void ValidateExistingSqliteConfiguration(
+        InstallerContext context,
+        string expectedDatabasePath)
+    {
+        string pcsConfigPath = Path.Combine(context.ConfigPath, "pcs.config.json");
+        string appSettingsPath = Path.Combine(context.BackendPath, "appsettings.json");
+
+        if (!File.Exists(pcsConfigPath) || !File.Exists(appSettingsPath))
+        {
+            throw new FileNotFoundException(
+                "The existing PCS configuration is incomplete. Upgrade was stopped before deployment.");
+        }
+
+        using JsonDocument pcsConfig = JsonDocument.Parse(File.ReadAllText(pcsConfigPath));
+        string? pcsProvider = pcsConfig.RootElement.TryGetProperty("Provider", out JsonElement providerElement)
+            ? providerElement.GetString()
+            : null;
+        string? pcsConnection = pcsConfig.RootElement.TryGetProperty("ConnectionString", out JsonElement connectionElement)
+            ? connectionElement.GetString()
+            : null;
+
+        using JsonDocument appSettings = JsonDocument.Parse(File.ReadAllText(appSettingsPath));
+        string? appProvider = appSettings.RootElement
+            .TryGetProperty("Database", out JsonElement databaseElement) &&
+            databaseElement.TryGetProperty("Provider", out JsonElement appProviderElement)
+                ? appProviderElement.GetString()
+                : null;
+        string? appConnection = appSettings.RootElement
+            .TryGetProperty("ConnectionStrings", out JsonElement connectionStringsElement) &&
+            connectionStringsElement.TryGetProperty("DefaultConnection", out JsonElement defaultConnectionElement)
+                ? defaultConnectionElement.GetString()
+                : null;
+
+        if (!string.Equals(pcsProvider, "Sqlite", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(appProvider, "Sqlite", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NotSupportedException(
+                "The installed PCS configuration does not identify SQLite as its database provider. " +
+                "Automated upgrade was stopped before migration.");
+        }
+
+        ValidateConfiguredDatabasePath(pcsConnection, expectedDatabasePath, "Config\\pcs.config.json");
+        ValidateConfiguredDatabasePath(appConnection, expectedDatabasePath, "Backend\\appsettings.json");
+    }
+
+    private static void ValidateConfiguredDatabasePath(
+        string? connectionString,
+        string expectedDatabasePath,
+        string sourceDescription)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
+                $"The SQLite connection string is missing from {sourceDescription}. Upgrade was stopped.");
+        }
+
+        var builder = new SqliteConnectionStringBuilder(connectionString);
+        if (string.IsNullOrWhiteSpace(builder.DataSource) ||
+            !Path.IsPathRooted(builder.DataSource))
+        {
+            throw new InvalidOperationException(
+                $"The SQLite database path in {sourceDescription} is not absolute. Upgrade was stopped.");
+        }
+
+        string configuredPath = Path.TrimEndingDirectorySeparator(
+            Path.GetFullPath(builder.DataSource));
+        string expectedPath = Path.TrimEndingDirectorySeparator(
+            Path.GetFullPath(expectedDatabasePath));
+
+        if (!string.Equals(
+                configuredPath,
+                expectedPath,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"The selected SQLite database does not match the installed database configured in {sourceDescription}. " +
+                "Upgrade was stopped to prevent migrating the wrong database.");
+        }
     }
 
     private static string GetSqliteDatabasePath(InstallerContext context)
