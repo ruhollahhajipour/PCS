@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using PCS.Application.Common.Interfaces;
 using PCS.Application.Identity.Interfaces;
 using PCS.Domain.Entities;
@@ -71,6 +72,12 @@ public sealed class PcsApiFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.ConfigureLogging(logging =>
+        {
+            logging.ClearProviders();
+            logging.AddConsole();
+        });
+
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IEmailSender>();
