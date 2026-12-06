@@ -191,33 +191,9 @@ public class UninstallerService
             return;
         }
 
-
         try
         {
-            DirectoryInfo directory =
-                new DirectoryInfo(folder);
-
-
-            foreach (
-                FileInfo file
-                in directory.GetFiles(
-                    "*",
-                    SearchOption.AllDirectories))
-            {
-                try
-                {
-                    file.IsReadOnly = false;
-                }
-                catch
-                {
-                    // Ignore individual file attribute errors.
-                }
-            }
-
-
-            Directory.Delete(
-                folder,
-                recursive: true);
+            DeleteDirectoryWithoutFollowingReparsePoints(folder);
         }
         catch (Exception ex)
         {
@@ -226,6 +202,36 @@ public class UninstallerService
                 $"Unable to remove installation directory '{folder}'.",
                 ex);
         }
+    }
+
+
+    private static void DeleteDirectoryWithoutFollowingReparsePoints(string path)
+    {
+        var directory = new DirectoryInfo(path);
+
+        // Delete a junction/symlink itself; never enumerate or delete its target.
+        if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            directory.Delete();
+            return;
+        }
+
+        foreach (FileInfo file in directory.GetFiles())
+        {
+            if ((file.Attributes & FileAttributes.ReparsePoint) == 0)
+            {
+                file.IsReadOnly = false;
+            }
+
+            file.Delete();
+        }
+
+        foreach (DirectoryInfo child in directory.GetDirectories())
+        {
+            DeleteDirectoryWithoutFollowingReparsePoints(child.FullName);
+        }
+
+        directory.Delete();
     }
 
 
