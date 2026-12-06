@@ -302,6 +302,7 @@ public sealed class RefreshTokenService : IRefreshTokenService
         string hash = Hash(refreshToken.Trim());
 
         return await _dbContext.RefreshTokens
+            .AsNoTracking()
             .SingleOrDefaultAsync(x => x.TokenHash == hash, cancellationToken);
     }
 
