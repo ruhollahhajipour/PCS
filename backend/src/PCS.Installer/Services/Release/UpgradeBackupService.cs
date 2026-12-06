@@ -200,13 +200,15 @@ public sealed class UpgradeBackupService
                    new SqliteConnectionStringBuilder
                    {
                        DataSource = databaseBackupPath,
-                       Mode = SqliteOpenMode.ReadOnly
+                       Mode = SqliteOpenMode.ReadOnly,
+                       Pooling = false
                    }.ToString()))
         using (var destination = new SqliteConnection(
                    new SqliteConnectionStringBuilder
                    {
                        DataSource = databasePath,
-                       Mode = SqliteOpenMode.ReadWriteCreate
+                       Mode = SqliteOpenMode.ReadWriteCreate,
+                       Pooling = false
                    }.ToString()))
         {
             source.Open();
