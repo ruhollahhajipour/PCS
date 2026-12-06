@@ -5,7 +5,7 @@ using PCS.Installer.Models;
 namespace PCS.Installer.Services.Release;
 
 /// <summary>
-/// Creates a recoverable, out-of-installation snapshot before an SQLite upgrade.
+/// Creates a recoverable, out-of-installation snapshot before an SQLite repair or upgrade.
 /// The snapshot is deliberately stored beside the install directory so the
 /// deployment pipeline cannot copy it into itself.
 /// </summary>
@@ -89,13 +89,15 @@ public sealed class UpgradeBackupService
                        new SqliteConnectionStringBuilder
                        {
                            DataSource = databasePath,
-                           Mode = SqliteOpenMode.ReadOnly
+                           Mode = SqliteOpenMode.ReadOnly,
+                           Pooling = false
                        }.ToString()))
             using (var destination = new SqliteConnection(
                        new SqliteConnectionStringBuilder
                        {
                            DataSource = databaseBackupPath,
-                           Mode = SqliteOpenMode.ReadWriteCreate
+                           Mode = SqliteOpenMode.ReadWriteCreate,
+                           Pooling = false
                        }.ToString()))
             {
                 source.Open();
