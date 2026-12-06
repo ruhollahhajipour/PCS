@@ -40,7 +40,7 @@ public sealed class CalendarWorkingTimeCalculatorTests
         SetWeekdayIntervals(calendar, 1, 5, [new(22m, 6m, 1)]);
         var calculator = new CalendarWorkingTimeCalculator(calendar);
 
-        DateTimeOffset finish = calculator.AddWorkingHours(Utc(2026, 12, 7, 23), 8m);
+        DateTimeOffset finish = calculator.AddWorkingHours(Utc(2026, 12, 7, 22), 8m);
 
         Assert.Equal(Utc(2026, 12, 8, 6), finish);
     }
