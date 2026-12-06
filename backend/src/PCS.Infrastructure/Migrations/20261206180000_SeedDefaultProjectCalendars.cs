@@ -21,7 +21,7 @@ namespace PCS.Infrastructure.Migrations
                     "UpdatedBy", "IsDeleted", "DeletedAt", "DeletedBy"
                 )
                 SELECT
-                    lower(hex(randomblob(16))),
+                    lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(6))),
                     p."Id",
                     CASE
                         WHEN EXISTS
@@ -76,7 +76,7 @@ namespace PCS.Infrastructure.Migrations
                     "IsDeleted", "DeletedAt", "DeletedBy"
                 )
                 SELECT
-                    lower(hex(randomblob(16))),
+                    lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(6))),
                     calendar."Id",
                     weekdays.dayOfWeek,
                     NULL,
