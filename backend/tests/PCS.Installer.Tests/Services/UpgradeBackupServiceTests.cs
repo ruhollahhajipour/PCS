@@ -45,7 +45,7 @@ public sealed class UpgradeBackupServiceTests
             Provider = "Sqlite"
         }));
 
-        using (var database = new SqliteConnection($"Data Source={databasePath}"))
+        using (var database = new SqliteConnection($"Data Source={databasePath};Pooling=False"))
         {
             database.Open();
             using var command = database.CreateCommand();
@@ -75,7 +75,7 @@ public sealed class UpgradeBackupServiceTests
             File.Delete(Path.Combine(launcherPath, "PCS.Launcher.exe"));
             File.WriteAllText(Path.Combine(backendPath, "appsettings.json"), "new-config");
 
-            using (var database = new SqliteConnection($"Data Source={databasePath}"))
+            using (var database = new SqliteConnection($"Data Source={databasePath};Pooling=False"))
             {
                 database.Open();
                 using var command = database.CreateCommand();
@@ -90,7 +90,7 @@ public sealed class UpgradeBackupServiceTests
             Assert.Equal("old-launcher", File.ReadAllText(Path.Combine(launcherPath, "PCS.Launcher.exe")));
             Assert.Equal(oldAppSettings, File.ReadAllText(Path.Combine(backendPath, "appsettings.json")));
 
-            using (var restoredDatabase = new SqliteConnection($"Data Source={databasePath}"))
+            using (var restoredDatabase = new SqliteConnection($"Data Source={databasePath};Pooling=False"))
             {
                 restoredDatabase.Open();
                 using var countCommand = restoredDatabase.CreateCommand();
@@ -154,12 +154,12 @@ public sealed class UpgradeBackupServiceTests
         Directory.CreateDirectory(configPath);
         Directory.CreateDirectory(Path.GetDirectoryName(installedDatabasePath)!);
 
-        using (var installedDatabase = new SqliteConnection($"Data Source={installedDatabasePath}"))
+        using (var installedDatabase = new SqliteConnection($"Data Source={installedDatabasePath};Pooling=False"))
         {
             installedDatabase.Open();
         }
 
-        using (var selectedDatabase = new SqliteConnection($"Data Source={selectedDatabasePath}"))
+        using (var selectedDatabase = new SqliteConnection($"Data Source={selectedDatabasePath};Pooling=False"))
         {
             selectedDatabase.Open();
         }
