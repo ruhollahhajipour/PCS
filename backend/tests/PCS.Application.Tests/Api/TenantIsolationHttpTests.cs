@@ -286,9 +286,18 @@ public sealed class TenantIsolationHttpTests
             {
                 await directService.UpdateAsync(projectId, calendar.Id, updateRequest);
             }
+            catch (DbUpdateConcurrencyException exception)
+            {
+                string entries = string.Join(
+                    ", ",
+                    exception.Entries.Select(entry =>
+                        $"{entry.Metadata.ClrType.Name}:{entry.State}"));
+                Assert.Fail(
+                    $"Direct calendar update concurrency failure. Entries: {entries}. Exception: {exception}");
+            }
             catch (Exception exception)
             {
-                Assert.True(false, $"Direct calendar update with HTTP audit context failed: {exception}");
+                Assert.Fail($"Direct calendar update with HTTP audit context failed: {exception}");
             }
         }
 
