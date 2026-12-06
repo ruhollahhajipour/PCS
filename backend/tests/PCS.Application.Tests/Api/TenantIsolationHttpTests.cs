@@ -3,6 +3,10 @@ using System.Net.Http.Json;
 using PCS.Application.Identity.DTOs;
 using PCS.Application.Plants.DTOs;
 using PCS.Application.Projects.DTOs;
+using PCS.Application.Planning.DTOs;
+using PCS.Domain.Entities.Planning;
+using PCS.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace PCS.Application.Tests.Api;
 
@@ -148,6 +152,167 @@ public sealed class TenantIsolationHttpTests
             (await bob.PostAsJsonAsync(
                 "/api/plants",
                 new CreatePlantDto { Code = "PL-INJECT", Name = "Injected", CompanyId = _factory.CompanyA })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Project_calendars_are_persisted_tenant_scoped_and_safe_to_assign()
+    {
+        var (alice, _) = await ApiTestClient.LoginAsync(_factory, "alice");
+        var (bob, _) = await ApiTestClient.LoginAsync(_factory, "bob");
+
+        Guid projectId = await CreateProjectAsync(alice, _factory.CompanyA, "CAL-API");
+        Guid wbsId = Guid.NewGuid();
+        Guid activityId = Guid.NewGuid();
+
+        using (IServiceScope scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<PCSDbContext>();
+            db.WbsNodes.Add(new WbsNode
+            {
+                Id = wbsId,
+                ProjectId = projectId,
+                Code = "CAL-WBS",
+                Name = "Calendar test package",
+                Level = 1,
+                SortOrder = 1,
+                Path = "CAL-WBS",
+                IsActive = true
+            });
+            db.Activities.Add(new Activity
+            {
+                Id = activityId,
+                ProjectId = projectId,
+                WbsNodeId = wbsId,
+                Code = "CAL-ACT",
+                Name = "Calendar test activity",
+                Duration = 5,
+                RemainingDuration = 5,
+                Status = "NotStarted"
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var days = Enumerable.Range(0, 7)
+            .Select(day => new ProjectCalendarDayDto
+            {
+                DayOfWeek = day,
+                IsWorkingDay = day is >= 1 and <= 5,
+                Intervals = day is >= 1 and <= 5
+                    ?
+                    [
+                        new CalendarWorkingIntervalDto
+                        {
+                            StartHour = 8,
+                            EndHour = 12
+                        },
+                        new CalendarWorkingIntervalDto
+                        {
+                            StartHour = 13,
+                            EndHour = 17
+                        }
+                    ]
+                    : []
+            })
+            .ToList();
+
+        days.Add(new ProjectCalendarDayDto
+        {
+            ExceptionDate = new DateOnly(2026, 12, 25),
+            IsWorkingDay = false,
+            Name = "Christmas",
+            Intervals = []
+        });
+
+        var request = new SaveProjectCalendarDto
+        {
+            Name = "Standard EPC",
+            Description = "Five-day split-shift calendar",
+            TimeZoneId = "Europe/Berlin",
+            IsDefault = true,
+            Days = days
+        };
+
+        HttpResponseMessage create = await alice.PostAsJsonAsync(
+            $"/api/pms/{projectId}/calendars",
+            request);
+
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var calendar = await create.Content.ReadFromJsonAsync<ProjectCalendarDto>();
+        Assert.NotNull(calendar);
+        Assert.True(calendar.IsDefault);
+        Assert.Equal(5, calendar.WorkingDaysPerWeek);
+        Assert.Equal(8m, calendar.WorkingHoursPerDay);
+        Assert.Equal(8, calendar.Days.Single(x => x.DayOfWeek == 1).Intervals[0].StartHour);
+        Assert.Contains(calendar.Days, x => x.ExceptionDate == new DateOnly(2026, 12, 25));
+
+        HttpResponseMessage bobRead = await bob.GetAsync($"/api/pms/{projectId}/calendars");
+        Assert.Equal(HttpStatusCode.NotFound, bobRead.StatusCode);
+
+        var updateRequest = new SaveProjectCalendarDto
+        {
+            Name = "Standard EPC Revised",
+            Description = request.Description,
+            TimeZoneId = request.TimeZoneId,
+            IsDefault = true,
+            Days = days
+        };
+        HttpResponseMessage update = await alice.PutAsJsonAsync(
+            $"/api/pms/{projectId}/calendars/{calendar.Id}",
+            updateRequest);
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        var secondRequest = new SaveProjectCalendarDto
+        {
+            Name = "Shutdown 24x7",
+            TimeZoneId = "Europe/Berlin",
+            IsDefault = false,
+            Days = Enumerable.Range(0, 7)
+                .Select(day => new ProjectCalendarDayDto
+                {
+                    DayOfWeek = day,
+                    IsWorkingDay = true,
+                    Intervals =
+                    [
+                        new CalendarWorkingIntervalDto
+                        {
+                            StartHour = 0,
+                            EndHour = 0,
+                            EndDayOffset = 1
+                        }
+                    ]
+                })
+                .ToList()
+        };
+
+        HttpResponseMessage createSecond = await alice.PostAsJsonAsync(
+            $"/api/pms/{projectId}/calendars",
+            secondRequest);
+        Assert.Equal(HttpStatusCode.Created, createSecond.StatusCode);
+        var secondCalendar = await createSecond.Content.ReadFromJsonAsync<ProjectCalendarDto>();
+        Assert.NotNull(secondCalendar);
+        Assert.False(secondCalendar.IsDefault);
+
+        HttpResponseMessage assign = await alice.PutAsJsonAsync(
+            $"/api/pms/{projectId}/activities/{activityId}/calendar",
+            new SetActivityCalendarDto { CalendarId = secondCalendar.Id });
+        Assert.Equal(HttpStatusCode.NoContent, assign.StatusCode);
+
+        HttpResponseMessage assignedDelete = await alice.DeleteAsync(
+            $"/api/pms/{projectId}/calendars/{secondCalendar.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, assignedDelete.StatusCode);
+
+        HttpResponseMessage inheritDefault = await alice.PutAsJsonAsync(
+            $"/api/pms/{projectId}/activities/{activityId}/calendar",
+            new SetActivityCalendarDto { CalendarId = null });
+        Assert.Equal(HttpStatusCode.NoContent, inheritDefault.StatusCode);
+
+        HttpResponseMessage deleteSecond = await alice.DeleteAsync(
+            $"/api/pms/{projectId}/calendars/{secondCalendar.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteSecond.StatusCode);
+
+        HttpResponseMessage deleteDefault = await alice.DeleteAsync(
+            $"/api/pms/{projectId}/calendars/{calendar.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, deleteDefault.StatusCode);
     }
 
     [Fact]
