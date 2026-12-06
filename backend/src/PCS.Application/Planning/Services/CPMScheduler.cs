@@ -265,12 +265,12 @@ public sealed class CpmScheduler : ICpmScheduler
                         "FS" => ApplyLag(defaultCalendar, successorLateStart, -(long)lag),
                         "SS" => AddActivityDuration(
                             activityCalendar,
-                            ApplyLag(defaultCalendar, successorLateStart, -lag),
+                            ApplyLag(defaultCalendar, successorLateStart, -(long)lag),
                             activity.Duration),
                         "FF" => ApplyLag(defaultCalendar, successorLateFinish, -(long)lag),
                         "SF" => AddActivityDuration(
                             activityCalendar,
-                            ApplyLag(defaultCalendar, successorLateFinish, -lag),
+                            ApplyLag(defaultCalendar, successorLateFinish, -(long)lag),
                             activity.Duration),
                         _ => throw new InvalidOperationException(
                             $"Unsupported relationship type '{relationship.Type}'.")
@@ -351,7 +351,7 @@ public sealed class CpmScheduler : ICpmScheduler
                             "SS" => ApplyLag(
                                 defaultCalendar,
                                 earlyStarts[successor.Id],
-                                -relationship.Lag),
+                                -(long)relationship.Lag),
                             "FF" => ApplyLag(
                                 defaultCalendar,
                                 earlyFinishes[successor.Id],
@@ -359,7 +359,7 @@ public sealed class CpmScheduler : ICpmScheduler
                             "SF" => ApplyLag(
                                 defaultCalendar,
                                 earlyFinishes[successor.Id],
-                                -relationship.Lag),
+                                -(long)relationship.Lag),
                             _ => throw new InvalidOperationException(
                                 $"Unsupported relationship type '{relationship.Type}'.")
                         };
