@@ -22,6 +22,7 @@ import { useAuth } from "../context/useAuth";
 export default function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
+  const backendConfigured = Boolean(import.meta.env.VITE_API_URL?.trim());
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -34,6 +35,10 @@ export default function Login() {
     event: FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
+
+    if (!backendConfigured) {
+      return;
+    }
 
     setError("");
 
@@ -74,7 +79,7 @@ export default function Login() {
     <Box
       sx={{
         width: "100vw",
-        height: "100vh",
+        minHeight: "100vh",
 
         backgroundImage: `
           linear-gradient(
@@ -91,6 +96,8 @@ export default function Login() {
         display: "flex",
         justifyContent: "center",
         alignItems: "center",
+        boxSizing: "border-box",
+        py: 3,
       }}
     >
       <Paper
@@ -114,10 +121,6 @@ export default function Login() {
       >
         <form onSubmit={handleSubmit}>
           <Stack spacing={3}>
-            {/* =========================
-                BRAND
-            ========================= */}
-
             <Box textAlign="center">
               <LockOutlinedIcon
                 color="primary"
@@ -147,9 +150,13 @@ export default function Login() {
               </Typography>
             </Box>
 
-            {/* =========================
-                ERROR
-            ========================= */}
+            {!backendConfigured && (
+              <Alert severity="warning">
+                Preview mode: the API backend is not connected.
+                This sign-in screen is available for visual review,
+                but authentication and live project data are unavailable.
+              </Alert>
+            )}
 
             {error && (
               <Alert
@@ -160,10 +167,6 @@ export default function Login() {
               </Alert>
             )}
 
-            {/* =========================
-                USERNAME
-            ========================= */}
-
             <TextField
               fullWidth
               label="Username or email"
@@ -173,12 +176,8 @@ export default function Login() {
               }
               autoComplete="username"
               autoFocus
-              disabled={loading}
+              disabled={loading || !backendConfigured}
             />
-
-            {/* =========================
-                PASSWORD
-            ========================= */}
 
             <TextField
               fullWidth
@@ -189,58 +188,48 @@ export default function Login() {
                 setPassword(event.target.value)
               }
               autoComplete="current-password"
-              disabled={loading}
+              disabled={loading || !backendConfigured}
             />
-
-            {/* =========================
-                REMEMBER ME
-            ========================= */}
 
             <FormControlLabel
               control={
                 <Checkbox
                   checked={rememberMe}
                   onChange={(event) =>
-                    setRememberMe(
-                      event.target.checked
-                    )
+                    setRememberMe(event.target.checked)
                   }
-                  disabled={loading}
+                  disabled={loading || !backendConfigured}
                 />
               }
               label="Remember Me"
             />
 
-            <Box textAlign="right">
-              <Link
-                component={RouterLink}
-                to="/forgot-password"
-                underline="hover"
-                fontSize={14}
-              >
-                Forgot password?
-              </Link>
-            </Box>
-
-            {/* =========================
-                SUBMIT
-            ========================= */}
+            {backendConfigured && (
+              <Box textAlign="right">
+                <Link
+                  component={RouterLink}
+                  to="/forgot-password"
+                  underline="hover"
+                  fontSize={14}
+                >
+                  Forgot password?
+                </Link>
+              </Box>
+            )}
 
             <Button
               fullWidth
               size="large"
               variant="contained"
               type="submit"
-              disabled={loading}
+              disabled={loading || !backendConfigured}
               sx={{
                 py: 1.5,
                 borderRadius: 3,
                 fontWeight: 700,
               }}
             >
-              {loading
-                ? "Signing In..."
-                : "Sign In"}
+              {loading ? "Signing In..." : "Sign In"}
             </Button>
           </Stack>
         </form>
