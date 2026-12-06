@@ -357,6 +357,7 @@ public class InstallLocationPage : InstallerPageBase
         context.InstallPath =
             pathBox.Text.Trim();
 
+        UpdatePathStatus();
 
         ResumeLayout(false);
     }
