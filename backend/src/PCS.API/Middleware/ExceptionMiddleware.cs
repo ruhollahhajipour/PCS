@@ -64,9 +64,8 @@ public sealed class ExceptionMiddleware
             context.Response.ContentType = "application/json";
             context.Response.StatusCode = (int)status;
 
-            if (context.RequestServices
-                    .GetService<IHostEnvironment>()?
-                    .IsEnvironment("Testing") == true &&
+            if (context.RequestServices is { } services &&
+                services.GetService<IHostEnvironment>()?.IsEnvironment("Testing") == true &&
                 context.Request.Path.StartsWithSegments("/api/pms"))
             {
                 string diagnostic = ex.ToString();
