@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using System.Text.Json;
 using PCS.Installer.Models;
 using PCS.Installer.Services;
 using Xunit;
@@ -81,7 +82,11 @@ public sealed class UninstallerServiceTests
         CreateFile(context.BackendPath, "PCS.API.exe");
         CreateFile(context.FrontendPath, "index.html");
         CreateFile(Path.Combine(context.InstallPath, "Launcher"), "PCS.Launcher.exe");
-        CreateFile(context.ConfigPath, "pcs.config.json");
+        var configFile = CreateFile(context.ConfigPath, "pcs.config.json");
+        File.WriteAllText(configFile, JsonSerializer.Serialize(new
+        {
+            Installation = new { Product = context.ProductName }
+        }));
         CreateFile(context.LogsPath, "installer.log");
         CreateFile(Path.Combine(context.InstallPath, "Resources"), "PCS.ico");
 
