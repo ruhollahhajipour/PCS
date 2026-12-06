@@ -189,6 +189,13 @@ public sealed class AccountLockoutTests
     {
         public string CreateSecurityStamp(Guid userId, string passwordHash) => "test-stamp";
 
+        public string CreateSecurityStamp(
+            Guid userId,
+            string passwordHash,
+            Guid? companyId,
+            IEnumerable<string> roles,
+            IEnumerable<string> permissions) => "test-stamp";
+
         public string GenerateToken(
             Guid userId,
             string username,

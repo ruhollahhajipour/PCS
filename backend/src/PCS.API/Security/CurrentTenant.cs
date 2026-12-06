@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using PCS.Application.Common.Interfaces;
 
@@ -15,24 +14,22 @@ public sealed class CurrentTenant : ICurrentTenant
 
     private HttpContext? Context => _httpContextAccessor.HttpContext;
 
+    // Tenant identity is populated only by TenantContextMiddleware after
+    // authentication, security-stamp validation and membership checks.
+    // JWT claims are inputs to that middleware, not a trusted fallback here.
     public Guid? UserId =>
         Context?.Items["PCS.UserId"] is Guid userId
             ? userId
-            : ParseGuid(Context?.User.FindFirstValue(ClaimTypes.NameIdentifier));
+            : null;
 
     public Guid? CompanyId =>
         Context?.Items["PCS.CompanyId"] is Guid companyId
             ? companyId
-            : ParseGuid(Context?.User.FindFirstValue("company_id"));
+            : null;
 
     public bool IsPlatformAdmin =>
-        Context?.Items["PCS.IsPlatformAdmin"] is bool value
-            ? value
-            : Context?.User.HasClaim("platform_admin", "true") == true;
+        Context?.Items["PCS.IsPlatformAdmin"] is bool value && value;
 
     public bool IsGlobalScope =>
         IsPlatformAdmin && !CompanyId.HasValue;
-
-    private static Guid? ParseGuid(string? value) =>
-        Guid.TryParse(value, out Guid result) ? result : null;
 }

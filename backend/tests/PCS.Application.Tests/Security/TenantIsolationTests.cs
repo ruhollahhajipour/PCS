@@ -12,6 +12,83 @@ namespace PCS.Application.Tests.Security;
 public sealed class TenantIsolationTests
 {
     [Fact]
+    public async Task Global_role_assignments_are_visible_only_to_their_owner_outside_global_scope()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<PCSDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        Guid aliceId = Guid.NewGuid();
+        Guid bobId = Guid.NewGuid();
+        Guid roleId = Guid.NewGuid();
+        var alice = new User
+        {
+            Id = aliceId,
+            UserName = "global-role-alice",
+            PasswordHash = "test-hash",
+            IsActive = true
+        };
+        var bob = new User
+        {
+            Id = bobId,
+            UserName = "global-role-bob",
+            PasswordHash = "test-hash",
+            IsActive = true
+        };
+        var role = new Role
+        {
+            Id = roleId,
+            Code = "PLATFORM_AUDITOR",
+            Name = "Platform Auditor",
+            Scope = "Platform",
+            IsActive = true
+        };
+
+        await using (var seed = new PCSDbContext(
+            options,
+            new TestTenant(null, true, aliceId)))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            seed.AddRange(
+                alice,
+                bob,
+                role,
+                new UserRole { UserId = aliceId, RoleId = roleId, CompanyId = null, IsActive = true },
+                new UserRole { UserId = bobId, RoleId = roleId, CompanyId = null, IsActive = true });
+            await seed.SaveChangesAsync();
+        }
+
+        Guid companyId = Guid.NewGuid();
+        await using (var aliceTenant = new PCSDbContext(
+            options,
+            new TestTenant(companyId, false, aliceId)))
+        {
+            var visible = await aliceTenant.UserRoles.ToListAsync();
+            Assert.Single(visible);
+            Assert.Equal(aliceId, visible[0].UserId);
+        }
+
+        await using (var bobTenant = new PCSDbContext(
+            options,
+            new TestTenant(companyId, false, bobId)))
+        {
+            var visible = await bobTenant.UserRoles.ToListAsync();
+            Assert.Single(visible);
+            Assert.Equal(bobId, visible[0].UserId);
+        }
+
+        await using (var global = new PCSDbContext(
+            options,
+            new TestTenant(null, true, aliceId)))
+        {
+            Assert.Equal(2, await global.UserRoles.CountAsync());
+        }
+    }
+
+    [Fact]
     public async Task Tenant_scope_filters_projects_plants_wbs_and_activities_including_key_lookups()
     {
         Guid companyAId = Guid.NewGuid();
