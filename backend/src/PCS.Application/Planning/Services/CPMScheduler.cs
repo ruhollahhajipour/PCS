@@ -120,7 +120,7 @@ public sealed class CpmScheduler : ICpmScheduler
     private DateTimeOffset ApplyLag(
         ProjectCalendar projectCalendar,
         DateTimeOffset instant,
-        int lag)
+        long lag)
     {
         if (lag == 0)
         {
@@ -262,12 +262,12 @@ public sealed class CpmScheduler : ICpmScheduler
 
                     DateTimeOffset candidateFinish = NormalizeRelationshipType(relationship) switch
                     {
-                        "FS" => ApplyLag(defaultCalendar, successorLateStart, -lag),
+                        "FS" => ApplyLag(defaultCalendar, successorLateStart, -(long)lag),
                         "SS" => AddActivityDuration(
                             activityCalendar,
                             ApplyLag(defaultCalendar, successorLateStart, -lag),
                             activity.Duration),
-                        "FF" => ApplyLag(defaultCalendar, successorLateFinish, -lag),
+                        "FF" => ApplyLag(defaultCalendar, successorLateFinish, -(long)lag),
                         "SF" => AddActivityDuration(
                             activityCalendar,
                             ApplyLag(defaultCalendar, successorLateFinish, -lag),
@@ -347,7 +347,7 @@ public sealed class CpmScheduler : ICpmScheduler
                             "FS" => ApplyLag(
                                 defaultCalendar,
                                 earlyStarts[successor.Id],
-                                -relationship.Lag),
+                                -(long)relationship.Lag),
                             "SS" => ApplyLag(
                                 defaultCalendar,
                                 earlyStarts[successor.Id],
@@ -355,7 +355,7 @@ public sealed class CpmScheduler : ICpmScheduler
                             "FF" => ApplyLag(
                                 defaultCalendar,
                                 earlyFinishes[successor.Id],
-                                -relationship.Lag),
+                                -(long)relationship.Lag),
                             "SF" => ApplyLag(
                                 defaultCalendar,
                                 earlyFinishes[successor.Id],
