@@ -25,7 +25,7 @@ export function resolveApiBaseUrl(
 
   // Same-origin path (on-premise). Protocol-relative "//host/api" is rejected.
   if (value.startsWith("/") && !value.startsWith("//")) {
-    if (value.replace(/\\/+$/, "") !== "/api") {
+    if (value.replace(/\/+$/, "") !== "/api") {
       throw new Error(
         "A same-origin VITE_API_URL must be exactly /api."
       );
@@ -47,7 +47,7 @@ export function resolveApiBaseUrl(
 
   if (
     parsed.protocol !== "https:" ||
-    parsed.pathname.replace(/\\/+$/, "") !== "/api" ||
+    parsed.pathname.replace(/\/+$/, "") !== "/api" ||
     parsed.search ||
     parsed.hash
   ) {
